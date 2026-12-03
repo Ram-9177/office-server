@@ -173,6 +173,7 @@ export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
     'office.register.strike': 'Strike any line of a register',
     'office.submission.record': 'Record where a final went',
     'office.search.use': 'Search the papers and the registers open to you',
+    'office.login.manage': 'Give a login, reset it, unlock it or switch it off',
   },
   roles: {
     staff: { label: 'Office staff', permissions: staffWork },
@@ -200,6 +201,7 @@ export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
         'office.role.view',
         'office.role.give',
         'office.history.view',
+        'office.login.manage',
       ],
     },
     // The Chairman has nothing to click. His role lets him look, everywhere.

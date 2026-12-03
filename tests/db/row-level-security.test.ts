@@ -218,6 +218,7 @@ describe('every table is protected', () => {
       'door_log',
       'history',
       'inbox',
+      'logins',
       'matters',
       'outbox',
       'outward_copies',
@@ -228,6 +229,7 @@ describe('every table is protected', () => {
       'shadow_campuses',
       'shadow_departments',
       'shadow_users',
+      'sign_ins',
       'sync_state',
       'test_notes',
       'user_roles',
@@ -262,7 +264,7 @@ describe('every table is protected', () => {
         permissive: 'PERMISSIVE',
       });
     }
-    expect(policies).toHaveLength(21);
+    expect(policies).toHaveLength(23);
   });
 
   it("Knex's own two tables hold no office data, and the API login cannot read them at all", async () => {

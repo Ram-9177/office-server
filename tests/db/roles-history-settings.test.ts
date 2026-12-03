@@ -398,6 +398,7 @@ describe('making a table append-only', () => {
         guards: 'append_only_rows,append_only_table',
         rights: 'INSERT,SELECT',
       },
+      { table_name: 'sign_ins', ...kept },
       { table_name: 'versions', ...kept },
     ]);
   });

@@ -13,6 +13,10 @@ export const SERVER_ENV_NAMES = [
   'MODULE_ID',
   'VAULT',
   'VAULT_DIR',
+  'SIGNIN_PRIVATE_KEY_PATH',
+  'OFFICE_ORG_ID',
+  'OFFICE_CAMPUS_ID',
+  'SIGNIN_PASS_MINUTES',
 ] as const;
 /** The names only the `db:` commands and the tests read. The server never sees them. */
 export const TOOL_ENV_NAMES = [
@@ -66,12 +70,24 @@ export interface AuthSettings {
  */
 export type VaultSettings = { kind: 'standin'; dir: string } | { kind: 'microsoft' };
 
+/**
+ * The office's own sign-in. Off when its private key is not named: then passes come only from the
+ * platform (or, on a laptop, from the dev page). One server serves one office.
+ */
+export interface SignInSettings {
+  privateKeyPath: string;
+  orgId: string;
+  campusId: string;
+  passMinutes: number;
+}
+
 export interface Config {
   nodeEnv: NodeEnv;
   port: number;
   db: DbSettings;
   auth: AuthSettings;
   vault: VaultSettings;
+  signIn?: SignInSettings;
 }
 
 /** Thrown when the environment is wrong. The message names what to fix and never repeats a value. */
@@ -202,6 +218,47 @@ class Reader {
   }
 }
 
+const uuidSchema = z.uuid();
+const minutesSchema = z
+  .string()
+  .regex(/^\d{1,4}$/)
+  .transform(Number)
+  .pipe(z.number().int().min(5).max(1440));
+
+/** The sign-in's settings: all of them, or none. Its key, when named, must sit beside the public key's pair. */
+function readSignIn(reader: Reader): SignInSettings | undefined {
+  const privateKeyPath = reader.read('SIGNIN_PRIVATE_KEY_PATH');
+  if (privateKeyPath === undefined) {
+    for (const name of ['OFFICE_ORG_ID', 'OFFICE_CAMPUS_ID', 'SIGNIN_PASS_MINUTES'] as const) {
+      if (reader.read(name) !== undefined) {
+        reader.problems.push(
+          `${name} is set, but SIGNIN_PRIVATE_KEY_PATH is not: set both, or neither.`,
+        );
+      }
+    }
+    return undefined;
+  }
+  const id = (name: 'OFFICE_ORG_ID' | 'OFFICE_CAMPUS_ID'): string => {
+    const raw = reader.read(name);
+    if (raw === undefined || !uuidSchema.safeParse(raw).success) {
+      reader.problems.push(`${name} must be the id of the office, as a UUID, when sign-in is on.`);
+      return '';
+    }
+    return raw;
+  };
+  return {
+    privateKeyPath: pathSchema.safeParse(privateKeyPath).success ? privateKeyPath : '',
+    orgId: id('OFFICE_ORG_ID'),
+    campusId: id('OFFICE_CAMPUS_ID'),
+    passMinutes: reader.optional(
+      'SIGNIN_PASS_MINUTES',
+      minutesSchema,
+      480,
+      'a whole number of minutes from 5 to 1440',
+    ),
+  };
+}
+
 /**
  * Reads and checks the environment of the server. Call it once, at start.
  * In development and test a missing value falls back to a local default; a password never does.
@@ -232,6 +289,7 @@ export function loadConfig(env: Env): Config {
       'VAULT is standin. In production the files must live in the Microsoft 365 account: set VAULT to microsoft.',
     );
   }
+  const signIn = readSignIn(reader);
   reader.done();
   return {
     nodeEnv: reader.nodeEnv,
@@ -239,6 +297,7 @@ export function loadConfig(env: Env): Config {
     db,
     auth,
     vault: kind === 'standin' ? { kind, dir } : { kind },
+    ...(signIn === undefined ? {} : { signIn }),
   };
 }
 

@@ -1,3 +1,4 @@
+import { signInRouter, type SignInParts } from './signin/routes';
 import express, { type Express } from 'express';
 import type { Knex } from 'knex';
 import { OFFICE_CATALOGUE, type Catalogue } from './access';
@@ -30,6 +31,8 @@ export interface AppParts {
   routes?: readonly RouteDefinition[];
   /** Where the files live. Without it, a route that needs a file answers that the vault is away. */
   vault?: Vaults;
+  /** The office's own sign-in. Without it, `/signin` does not exist and passes come from elsewhere. */
+  signIn?: SignInParts;
   /** The stand-in for UOS's sign-in. Given only by a development server; see `src/dev/routes.ts`. */
   dev?: DevParts;
 }
@@ -59,6 +62,19 @@ export function buildApp(parts: AppParts): Express {
       '/dev',
       devRouter({
         ...parts.dev,
+        moduleId: parts.auth.moduleId,
+        clock: parts.clock ?? systemClock,
+      }),
+    );
+  }
+
+  if (parts.signIn !== undefined) {
+    // The office's own sign-in: whoever calls it has no pass yet, so it comes before the pass check.
+    app.use(
+      '/signin',
+      signInRouter({
+        ...parts.signIn,
+        db: parts.db,
         moduleId: parts.auth.moduleId,
         clock: parts.clock ?? systemClock,
       }),

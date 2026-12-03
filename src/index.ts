@@ -1,3 +1,5 @@
+import { createPrivateKey, type KeyObject } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Vaults } from './vault';
 import { standinVaults } from './vault/standin';
@@ -6,7 +8,9 @@ import { buildApp, type AppParts } from './app';
 import { loadPublicKey } from './auth';
 import { ConfigError, loadConfig, loadDbLocalSettings, type Config } from './config';
 import { connectAsAdmin, connectAsApp } from './db/knex';
+import { CAMPUS, ORG } from './db/seeds/people-and-structure';
 import { devPartsFor } from './dev/routes';
+import type { SignInParts } from './signin/routes';
 
 /** The vault this server runs with. Microsoft's is its own batch of the build plan: until then it refuses to start. */
 function vaultFor(config: Config): Vaults {
@@ -16,6 +20,23 @@ function vaultFor(config: Config): Vaults {
   throw new ConfigError([
     'VAULT is microsoft, and the Microsoft vault is not built yet (batch 10 of the build plan).',
   ]);
+}
+
+/** The sign-in's parts, or nothing when it is off. */
+function signInFor(config: Config, devKey: KeyObject | undefined): SignInParts | undefined {
+  if (config.signIn !== undefined) {
+    return {
+      privateKey: createPrivateKey(readFileSync(config.signIn.privateKeyPath, 'utf8')),
+      office: { orgId: config.signIn.orgId, campusId: config.signIn.campusId },
+      passMinutes: config.signIn.passMinutes,
+    };
+  }
+  if (devKey === undefined) return undefined;
+  return {
+    privateKey: devKey,
+    office: { orgId: ORG.a, campusId: CAMPUS.aMain.id },
+    passMinutes: 480,
+  };
 }
 
 /** Starts the server. Everything else lives in `app.ts`, so the tests need no port. */
@@ -38,6 +59,8 @@ function main(): void {
       connectAsAdmin(loadDbLocalSettings(process.env)),
     );
     parts.clock = parts.dev?.bench?.bench.clock;
+    // The office's own sign-in: from its settings; on a laptop, with the practice key, for the Head Office.
+    parts.signIn = signInFor(config, parts.dev?.privateKey);
   } catch (err) {
     if (err instanceof ConfigError) {
       console.error(err.message);

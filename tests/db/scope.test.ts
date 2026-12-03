@@ -18,7 +18,7 @@ describe('who sets the scope', () => {
     ]);
   });
 
-  it('a scope is opened only by the wrapper of a request, by the seeds, and by the dev-only bench', () => {
+  it('a scope is opened only by the wrapper of a request, the sign-in, the seeds, and the dev-only bench', () => {
     expect(sourceFilesWith(/\b(setScope|inScope)\s*\(/)).toEqual([
       'db/scope.ts',
       'db/seeds/businesses.ts',
@@ -27,6 +27,8 @@ describe('who sets the scope', () => {
       'dev/bench-routes.ts',
       'dev/bench-vault.ts',
       'http/transaction.ts',
+      // The sign-in has no pass yet: it opens the one office this server serves, named in its settings.
+      'signin/routes.ts',
     ]);
   });
 

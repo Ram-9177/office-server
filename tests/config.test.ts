@@ -358,3 +358,39 @@ describe('config: where the files live', () => {
     );
   });
 });
+
+describe("the office's own sign-in", () => {
+  const on = {
+    SIGNIN_PRIVATE_KEY_PATH: '/srv/office/keys/signin.pem',
+    OFFICE_ORG_ID: '0a000000-0000-4000-8000-000000000001',
+    OFFICE_CAMPUS_ID: '0a100000-0000-4000-8000-000000000001',
+  };
+
+  it('is off when its key is not named', () => {
+    expect(loadConfig(laptop).signIn).toBeUndefined();
+  });
+
+  it('is on with its key and the office it serves; a pass lasts 480 minutes unless set', () => {
+    expect(loadConfig({ ...laptop, ...on }).signIn).toEqual({
+      privateKeyPath: '/srv/office/keys/signin.pem',
+      orgId: on.OFFICE_ORG_ID,
+      campusId: on.OFFICE_CAMPUS_ID,
+      passMinutes: 480,
+    });
+    expect(loadConfig({ ...laptop, ...on, SIGNIN_PASS_MINUTES: '60' }).signIn?.passMinutes).toBe(
+      60,
+    );
+  });
+
+  it('refuses half a setting, an office that is not an id, and a pass of a strange length', () => {
+    expect(messageOf(() => loadConfig({ ...laptop, OFFICE_ORG_ID: on.OFFICE_ORG_ID }))).toContain(
+      'OFFICE_ORG_ID is set, but SIGNIN_PRIVATE_KEY_PATH is not: set both, or neither.',
+    );
+    expect(
+      messageOf(() => loadConfig({ ...laptop, ...on, OFFICE_CAMPUS_ID: 'head-office' })),
+    ).toContain('OFFICE_CAMPUS_ID must be the id of the office, as a UUID, when sign-in is on.');
+    expect(messageOf(() => loadConfig({ ...laptop, ...on, SIGNIN_PASS_MINUTES: '2' }))).toContain(
+      'SIGNIN_PASS_MINUTES must be a whole number of minutes from 5 to 1440.',
+    );
+  });
+});

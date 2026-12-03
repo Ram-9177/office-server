@@ -104,6 +104,7 @@ describe('every route except /health has a permission check', () => {
       'dev/bench-vault.ts',
       'dev/routes.ts',
       'routes/health.ts',
+      'signin/routes.ts',
     ]);
     expect(sourceFilesWith(/app\[\w+(\.\w+)?\]\(/)).toEqual(['http/route.ts']);
   });
