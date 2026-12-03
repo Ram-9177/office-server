@@ -12,6 +12,14 @@ export {
   type CatalogueSource,
   type Permission,
 } from './catalogue';
-export { accessOf, type Access, type Grant, type HeldRole, type Place } from './access';
+export {
+  accessOf,
+  REACH_LIMITED,
+  type Access,
+  type Grant,
+  type HeldRole,
+  type Place,
+  type Reach,
+} from './access';
 export { liveGrants, refusalAtTheGate } from './grants';
 export { refuseOwnWork } from './separation';

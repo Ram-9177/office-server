@@ -58,19 +58,34 @@ describe('who holds which role (office.user_roles)', () => {
     ]);
   });
 
-  it('the API login cannot give a role, change one or take one away', async () => {
+  it('the API login gives a role and ends one, and can do nothing else to a role', async () => {
     const inside = (statement: string) =>
       refusal(() => inScope(app, asAnand, (trx) => trx.raw(statement)));
 
+    // Giving and ending are the admin's screen (step 1.2). Each is taken here, and then undone, so
+    // that nothing of this test is left behind.
+    const takenThenUndone = (statement: string) =>
+      refusal(() =>
+        inScope(app, asAnand, async (trx) => {
+          await trx.raw(statement);
+          throw new Error('taken, then undone');
+        }),
+      );
     expect(
-      await inside(
+      await takenThenUndone(
         `insert into office.user_roles (org_id, campus_id, user_id, role)
          values ('${ORG.a}', '${CAMPUS.aMain.id}', '${PERSON.babu.id}', 'manager')`,
       ),
-    ).toMatch(/permission denied/);
-    expect(await inside(`update office.user_roles set role = 'manager'`)).toMatch(
-      /permission denied/,
+    ).toBe('taken, then undone');
+    expect(await takenThenUndone(`update office.user_roles set ends_at = now()`)).toBe(
+      'taken, then undone',
     );
+    // What a role is, whose it is and where it holds never change once given.
+    for (const column of ['role', 'user_id', 'business_id', 'campus_id', 'starts_at']) {
+      expect(await inside(`update office.user_roles set ${column} = ${column}`), column).toMatch(
+        /permission denied/,
+      );
+    }
     expect(await inside('delete from office.user_roles')).toMatch(/permission denied/);
   });
 

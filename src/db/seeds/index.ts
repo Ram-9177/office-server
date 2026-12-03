@@ -1,4 +1,5 @@
 import type { Knex } from 'knex';
+import { seedBusinesses } from './businesses';
 import { seedPeopleAndStructure } from './people-and-structure';
 import { seedRoles } from './roles';
 
@@ -13,5 +14,6 @@ export interface OfficeSeed {
  */
 export const SEEDS: readonly OfficeSeed[] = [
   { name: '001_people_and_structure', run: seedPeopleAndStructure },
-  { name: '002_roles', run: seedRoles },
+  { name: '002_businesses', run: seedBusinesses },
+  { name: '003_roles', run: seedRoles },
 ];

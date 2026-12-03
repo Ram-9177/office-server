@@ -1,16 +1,37 @@
 import type { Knex } from 'knex';
-import { CAMPUS } from '../../src/db/seeds/people-and-structure';
+import { PERSON } from '../../src/db/seeds/people-and-structure';
+
+/** The made-up Businesses of the seeds: a test names one by its key. */
+export { BUSINESS } from '../../src/db/seeds/businesses';
 
 /**
- * Made-up businesses for the tests. Businesses get a table of their own in step 1.1; until then a office
- * is only its id.
+ * A made-up Business of its own for one test, with the id the test gives it. It is written through
+ * PostgreSQL's first login, the way a seed would write it. Its code is made from the end of its id.
  */
-export const BUSINESS = {
-  uni: { id: '0a400000-0000-4000-8000-000000000001', campusId: CAMPUS.aMain.id },
-  trust: { id: '0a400000-0000-4000-8000-000000000002', campusId: CAMPUS.aMain.id },
-  cityTrust: { id: '0a400000-0000-4000-8000-000000000003', campusId: CAMPUS.aCity.id },
-  northSchool: { id: '0b400000-0000-4000-8000-000000000001', campusId: CAMPUS.bNorth.id },
-} as const;
+export async function makeBusiness(
+  root: Knex,
+  id: string,
+  of: { orgId: string; campusId: string; id: string } = PERSON.anand,
+  limited = false,
+): Promise<string> {
+  const tail = id.slice(-4).toUpperCase();
+  await root
+    .withSchema('office')
+    .table('businesses')
+    .insert({
+      id,
+      org_id: of.orgId,
+      campus_id: of.campusId,
+      code: `T${tail}`,
+      name: `Test Business ${tail}`,
+      kind: 'company',
+      limited,
+      created_by: of.id,
+    })
+    .onConflict('id')
+    .ignore();
+  return id;
+}
 
 export interface RoleGiven {
   /** The campus the role is held in. The person's own campus unless said. */

@@ -21,6 +21,7 @@ describe('who sets the scope', () => {
   it('a scope is opened only by the wrapper of a request, by the seeds, and by the dev-only bench', () => {
     expect(sourceFilesWith(/\b(setScope|inScope)\s*\(/)).toEqual([
       'db/scope.ts',
+      'db/seeds/businesses.ts',
       'db/seeds/people-and-structure.ts',
       'db/seeds/roles.ts',
       'dev/bench-routes.ts',
@@ -47,12 +48,22 @@ describe('who touches the roles, the history and the settings', () => {
       (file) => !file.startsWith('db/migrations/'),
     );
 
-  it('only src/access reads who holds which role; only the seeds write one, until step 1.2', () => {
-    expect(names('user_roles')).toEqual(['access/grants.ts', 'db/seeds/roles.ts']);
+  it('only src/access reads who holds which role for a request; the seeds and the roles screen write one', () => {
+    expect(names('user_roles')).toEqual([
+      'access/grants.ts',
+      'db/seeds/roles.ts',
+      'routes/roles.ts',
+    ]);
   });
 
-  it('only the history service writes the history', () => {
-    expect(names('history')).toEqual(['services/history.ts']);
+  it('only the history service writes the history; only its own screen reads it', () => {
+    // The table, by its name: not the permission `office.history.view`, which the catalogue lists.
+    expect(
+      sourceFilesWith(/table\('history'\)|office\.history\b(?!\.)/).filter(
+        (file) => !file.startsWith('db/migrations/'),
+      ),
+    ).toEqual(['routes/history.ts', 'services/history.ts']);
+    expect(sourceFilesWith(/table\('history'\)\s*\.insert/)).toEqual(['services/history.ts']);
   });
 
   it('only the settings service reads and adds the values of settings', () => {

@@ -111,7 +111,10 @@ export function defineCatalogue(source: CatalogueSource): Catalogue {
 }
 
 /** Every role lets its holder into the app, to see who they are and the roles they hold. */
-const everyRole = ['office.me.view'];
+const enter = ['office.me.view'];
+
+/** What office staff may do. The records owner may do all of it too. */
+const staffWork = [...enter, 'office.business.view', 'office.matter.view', 'office.matter.create'];
 
 /**
  * The Office's own catalogue.
@@ -125,13 +128,46 @@ const everyRole = ['office.me.view'];
 export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
   permissions: {
     'office.me.view': 'Enter the app, and see your own name and roles',
+    'office.business.view': 'See the Businesses open to you',
+    'office.business.manage': 'Create, rename, limit, close or reopen a Business',
+    'office.limited.reach': 'Reach every limited Business without being named for it',
+    'office.matter.view': 'See the Matters of a Business',
+    'office.matter.create': 'Create a Matter',
+    'office.matter.manage': 'Rename, close, reopen or merge a Matter',
+    'office.role.view': 'See who holds which role',
+    'office.role.give': 'Give a role, or end one',
+    'office.history.view': 'Read the record of every act',
   },
   roles: {
-    staff: { label: 'Office staff', permissions: everyRole },
-    records_owner: { label: 'Records owner', permissions: everyRole },
-    admin: { label: 'Admin', permissions: everyRole },
-    chairman: { label: 'Chairman', permissions: everyRole },
-    confidential_reader: { label: 'Confidential room', permissions: everyRole },
-    chairman_mail_reader: { label: "Chairman's mailbox", permissions: everyRole },
+    staff: { label: 'Office staff', permissions: staffWork },
+    records_owner: {
+      label: 'Records owner',
+      permissions: [
+        ...staffWork,
+        'office.business.manage',
+        'office.matter.manage',
+        'office.role.view',
+        'office.history.view',
+      ],
+    },
+    // The admin runs the system and does not read the papers: no document permission is ever added here.
+    admin: {
+      label: 'Admin',
+      permissions: [
+        ...enter,
+        'office.business.view',
+        'office.business.manage',
+        'office.role.view',
+        'office.role.give',
+        'office.history.view',
+      ],
+    },
+    // The Chairman has nothing to click. His role lets him look, everywhere.
+    chairman: {
+      label: 'Chairman',
+      permissions: [...enter, 'office.business.view', 'office.matter.view', 'office.limited.reach'],
+    },
+    confidential_reader: { label: 'Confidential room', permissions: enter },
+    chairman_mail_reader: { label: "Chairman's mailbox", permissions: enter },
   },
 });

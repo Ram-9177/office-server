@@ -183,7 +183,7 @@ describe('a Business limited to named people', () => {
     expect(access.may('office.request.view', { ...MAIN_CAMPUS, limited: true })).toBe(true);
   });
 
-  it('the Businesses a role names are listed apart, each once, and only of that office', () => {
+  it('for a list: how far a permission reaches, with the Businesses a role names each once', () => {
     const access = accessOf(catalogue, [
       grant('manager', MAIN_CAMPUS),
       grant('cook', MAIN),
@@ -192,10 +192,50 @@ describe('a Business limited to named people', () => {
       grant('cook', CITY),
     ]);
 
-    expect(access.businessesIn('office.request.view', CAMPUS.aMain.id)).toBe('every');
-    expect(access.namedIn('office.request.view', CAMPUS.aMain.id)).toEqual([BUSINESS.uni.id]);
-    expect(access.namedIn('office.gate.open', CAMPUS.aMain.id)).toEqual([BUSINESS.trust.id]);
-    expect(access.namedIn('office.request.approve', CAMPUS.aMain.id)).toEqual([]);
+    expect(access.reachIn('office.request.view', CAMPUS.aMain.id)).toEqual({
+      open: true,
+      limited: false,
+      named: [BUSINESS.uni.id],
+    });
+    expect(access.reachIn('office.gate.open', CAMPUS.aMain.id)).toEqual({
+      open: false,
+      limited: false,
+      named: [BUSINESS.trust.id],
+    });
+    expect(access.reachIn('office.request.approve', CAMPUS.aCity.id)).toEqual({
+      open: false,
+      limited: false,
+      named: [],
+    });
+  });
+
+  it('a role that reaches every limited Business does so without being named, and only with its own permissions', () => {
+    const owner = defineCatalogue({
+      permissions: {
+        'office.request.view': 'See requests',
+        'office.request.raise': 'Raise a request',
+        'office.limited.reach': 'Reach every limited Business',
+      },
+      roles: {
+        owner: { label: 'Owner', permissions: ['office.request.view', 'office.limited.reach'] },
+        cook: { label: 'Cook', permissions: ['office.request.view', 'office.request.raise'] },
+      },
+    });
+    const access = accessOf(owner, [grant('owner', MAIN_CAMPUS), grant('cook', MAIN_CAMPUS)]);
+
+    expect(access.may('office.request.view', LIMITED)).toBe(true);
+    // The cook's role does not reach it, so what only the cook may do is not allowed there.
+    expect(access.may('office.request.raise', LIMITED)).toBe(false);
+    expect(access.reachIn('office.request.view', CAMPUS.aMain.id)).toEqual({
+      open: true,
+      limited: true,
+      named: [],
+    });
+    expect(access.reachIn('office.request.raise', CAMPUS.aMain.id)).toEqual({
+      open: true,
+      limited: false,
+      named: [],
+    });
   });
 });
 

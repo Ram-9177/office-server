@@ -76,6 +76,8 @@ describe('where things live', () => {
         'inbox',
         'outbox',
         'door_log',
+        'businesses',
+        'matters',
       ].sort(),
     );
   });

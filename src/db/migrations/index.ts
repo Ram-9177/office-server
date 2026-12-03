@@ -4,6 +4,7 @@ import * as shadowCopies from './20261125130100_shadow_copies';
 import * as rowLevelSecurity from './20261125140000_row_level_security';
 import * as doors from './20261125160000_doors';
 import * as rolesHistorySettings from './20261125150000_roles_history_settings';
+import * as businessesMatters from './20261203100000_businesses_matters';
 
 export interface OfficeMigration {
   /** The file's name without `.ts`: a date, a time, then what it does. Knex records it and runs in this order. */
@@ -27,6 +28,7 @@ export const MIGRATIONS: readonly OfficeMigration[] = [
   { name: '20261125140000_row_level_security', ...rowLevelSecurity },
   { name: '20261125150000_roles_history_settings', ...rolesHistorySettings },
   { name: '20261125160000_doors', ...doors },
+  { name: '20261203100000_businesses_matters', ...businessesMatters },
 ];
 
 /** How Knex is given the list above. */

@@ -1,11 +1,21 @@
 import type { RouteDefinition } from '../http/route';
+import { BUSINESS_ROUTES } from './businesses';
+import { HISTORY_ROUTES } from './history';
+import { MATTER_ROUTES } from './matters';
 import { me } from './me';
+import { ROLE_ROUTES } from './roles';
 
 /**
- * Every route of Office, each one a definition: its address, the one permission it asks for, whether it
- * reads or acts, the shape of what it takes, and its work.
+ * Every route of the Office, each one a definition: its address, the one permission it asks for, whether
+ * it reads or acts, the shape of what it takes, and its work.
  *
  * `buildApp` mounts this list through the one wrapper in `src/http/route.ts`. Nothing else may add a
  * route, so there is no route without a permission check. Each step adds the routes of what it builds.
  */
-export const OFFICE_ROUTES: readonly RouteDefinition[] = [me];
+export const OFFICE_ROUTES: readonly RouteDefinition[] = [
+  me,
+  ...BUSINESS_ROUTES,
+  ...MATTER_ROUTES,
+  ...ROLE_ROUTES,
+  ...HISTORY_ROUTES,
+];

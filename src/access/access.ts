@@ -27,6 +27,25 @@ export interface Grant {
   businessId: string | null;
 }
 
+/**
+ * How far a permission reaches in an office.
+ * A list is cut to it: an open Business if `open` or named; a limited one if `limited` or named.
+ */
+export interface Reach {
+  /** Held for the office as a whole: every Business that is not limited. */
+  open: boolean;
+  /** Held for the office as a whole by a role that also reaches every limited Business. */
+  limited: boolean;
+  /** The Businesses a role of theirs names, each once, limited or not. */
+  named: readonly string[];
+}
+
+/**
+ * The one permission that takes a role held for the whole office into every limited Business, without
+ * being named for each. It is the Chairman's: every Business is his.
+ */
+export const REACH_LIMITED = 'office.limited.reach';
+
 /** A role a person holds now, with the name a person reads and what it lets them do. */
 export interface HeldRole extends Grant {
   label: string;
@@ -51,8 +70,8 @@ export interface Access {
    * `every` means every Business that is not limited: for the limited ones, see `namedIn`.
    */
   businessesIn(permission: Permission, campusId: string): 'every' | readonly string[];
-  /** The Businesses a role of theirs names for this, each once: the only way into a limited Business. */
-  namedIn(permission: Permission, campusId: string): readonly string[];
+  /** How far the person may do this in an office: for a list, which shows only what they may see. */
+  reachIn(permission: Permission, campusId: string): Reach;
   /**
    * The role an act is done as: the act is stamped with it.
    * It is the role the person picked, if that role can do this here; or, when none was picked, the only
@@ -64,10 +83,12 @@ export interface Access {
 const notAllowedHere = () =>
   new Refusal(403, 'NOT_ALLOWED_HERE', 'You are not allowed to do this in this Business.');
 
-const covers = (grant: Grant, place: Place): boolean =>
+const covers = (catalogue: Catalogue, grant: Grant, place: Place): boolean =>
   grant.campusId === place.campusId &&
   (grant.businessId === null
-    ? place.limited !== true || place.businessId === null
+    ? place.limited !== true ||
+      place.businessId === null ||
+      catalogue.holds(grant.role, REACH_LIMITED)
     : grant.businessId === place.businessId);
 
 /**
@@ -80,7 +101,9 @@ export function accessOf(
   pickedAssignmentId?: string,
 ): Access {
   const fitting = (permission: Permission, place: Place): Grant[] =>
-    grants.filter((grant) => covers(grant, place) && catalogue.holds(grant.role, permission));
+    grants.filter(
+      (grant) => covers(catalogue, grant, place) && catalogue.holds(grant.role, permission),
+    );
 
   const holdsAnywhere = (permission: Permission): boolean =>
     grants.some((grant) => catalogue.holds(grant.role, permission));
@@ -110,17 +133,17 @@ export function accessOf(
       return [...new Set(there.map((grant) => grant.businessId as string))];
     },
 
-    namedIn: (permission, campusId) => [
-      ...new Set(
-        grants.flatMap((grant) =>
-          grant.campusId === campusId &&
-          grant.businessId !== null &&
-          catalogue.holds(grant.role, permission)
-            ? [grant.businessId]
-            : [],
-        ),
-      ),
-    ],
+    reachIn: (permission, campusId) => {
+      const there = grants.filter(
+        (grant) => grant.campusId === campusId && catalogue.holds(grant.role, permission),
+      );
+      const whole = there.filter((grant) => grant.businessId === null);
+      return {
+        open: whole.length > 0,
+        limited: whole.some((grant) => catalogue.holds(grant.role, REACH_LIMITED)),
+        named: [...new Set(there.flatMap((grant) => grant.businessId ?? []))],
+      };
+    },
 
     actingAs: (permission, place) => {
       const able = fitting(permission, place);

@@ -1,0 +1,44 @@
+import type { Express } from 'express';
+import type { Knex } from 'knex';
+import request, { type Response } from 'supertest';
+import { PERSON } from '../../src/db/seeds/people-and-structure';
+import { realApp } from './app';
+import { NOW, passFor } from './passes';
+
+type Person = (typeof PERSON)[keyof typeof PERSON];
+
+/** What a refused call answers with: the status, the short code, and the sentence the person reads. */
+export const no = (res: Response): [number, string, string] => {
+  const body = res.body as { code: string; error: string };
+  return [res.status, body.code, body.error];
+};
+
+/**
+ * The real app, with the office's own routes and catalogue, and the calls a test makes against it as
+ * one of the made-up people. Every call carries a good pass for that person.
+ */
+export function office(db: Knex, parts: Parameters<typeof realApp>[1] = {}) {
+  const app: Express = realApp(db, parts);
+  const as = (person: Person, at: Date = NOW) => {
+    const signed = (call: request.Test, role?: string) => {
+      void call.set('Authorization', `Bearer ${passFor(person, at)}`);
+      if (role !== undefined) void call.set('x-office-role', role);
+      return call;
+    };
+    return {
+      get: (address: string, role?: string) => signed(request(app).get(address), role),
+      post: (address: string, body: object = {}, role?: string) =>
+        signed(request(app).post(address).send(body), role),
+      patch: (address: string, body: object = {}, role?: string) =>
+        signed(request(app).patch(address).send(body), role),
+      put: (address: string, body: object = {}, role?: string) =>
+        signed(request(app).put(address).send(body), role),
+      delete: (address: string, role?: string) => signed(request(app).delete(address), role),
+    };
+  };
+  return { app, as };
+}
+
+/** The rows of a paged answer, as the names (or another field) a test compares. */
+export const column = <T = string>(res: Response, field = 'name'): T[] =>
+  (res.body as { rows: Record<string, T>[] }).rows.map((row) => row[field] as T);

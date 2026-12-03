@@ -1,6 +1,8 @@
 import type { Knex } from 'knex';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { OFFICE_CATALOGUE } from '../../src/access';
+import { BUSINESS } from '../../src/db/seeds/businesses';
 import { PERSON } from '../../src/db/seeds/people-and-structure';
 import { SEEDED_ROLES } from '../../src/db/seeds/roles';
 import { resetDatabase } from '../../src/db/setup';
@@ -23,7 +25,6 @@ const me = (person: Parameters<typeof passFor>[0]) =>
   request(realApp(db))
     .get('/me')
     .set('Authorization', `Bearer ${passFor(person)}`);
-const view = ['office.me.view'];
 
 describe('GET /me: who the caller is in the office', () => {
   it('Anand is the Records owner of his campus', async () => {
@@ -42,7 +43,17 @@ describe('GET /me: who the caller is in the office', () => {
           campusId: PERSON.anand.campusId,
           campusName: 'Head Office',
           businessId: null,
-          permissions: view,
+          permissions: OFFICE_CATALOGUE.permissionsOf('records_owner'),
+        },
+        // He is also named for the limited Business, which his role for the whole office does not reach.
+        {
+          assignmentId: SEEDED_ROLES[8].id,
+          role: 'records_owner',
+          label: 'Records owner',
+          campusId: PERSON.anand.campusId,
+          campusName: 'Head Office',
+          businessId: BUSINESS.family.id,
+          permissions: OFFICE_CATALOGUE.permissionsOf('records_owner'),
         },
       ],
     });

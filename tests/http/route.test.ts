@@ -8,7 +8,7 @@ import { adminOfTestDb, appOfTestDb, rows, superuserOfTestDb } from '../db/suppo
 import { realApp } from '../support/app';
 import { clockAt, passFor } from '../support/passes';
 import { CATALOGUE, makeRequestsTable, ROUTES } from '../support/requests-feature';
-import { giveRole, BUSINESS } from '../support/roles';
+import { giveRole, makeBusiness, BUSINESS } from '../support/roles';
 
 let admin: Knex;
 let db: Knex;
@@ -688,7 +688,7 @@ describe('a setting: its change is kept, and the behaviour follows', () => {
   /** A made-up office of its own for one test: Anand is its manager, and its largest request is 50. */
   const businessWithMost50 = async (): Promise<string> => {
     counter += 1;
-    const businessId = `0a400000-0000-4000-8000-000000000${counter}`;
+    const businessId = await makeBusiness(root, `0a400000-0000-4000-8000-000000000${counter}`);
     const assignment = await giveRole(root, PERSON.anand, 'manager', { businessId });
     await root
       .withSchema('office')
@@ -821,7 +821,7 @@ describe('a setting: its change is kept, and the behaviour follows', () => {
   });
 
   it('a office whose setting was never set does not fall back on a number in the program: the act waits', async () => {
-    const nowhere = '0a400000-0000-4000-8000-000000000099';
+    const nowhere = await makeBusiness(root, '0a400000-0000-4000-8000-000000000099');
     await giveRole(root, PERSON.arjun, 'cook', { businessId: nowhere });
 
     expect(no(await raise(PERSON.arjun, nowhere, 1))).toEqual([
@@ -833,7 +833,7 @@ describe('a setting: its change is kept, and the behaviour follows', () => {
 
   it('a value for the whole campus holds for a office with none of its own, and gives way to one that has', async () => {
     const own = await businessWithMost50();
-    const none = '0a400000-0000-4000-8000-000000000098';
+    const none = await makeBusiness(root, '0a400000-0000-4000-8000-000000000098');
     const campusWide = await giveRole(root, PERSON.drRao, 'cook');
     await root
       .withSchema('office')

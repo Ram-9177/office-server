@@ -10,6 +10,7 @@ import {
   type HeldRole,
   type Permission,
   type Place,
+  type Reach,
 } from '../access';
 import type { PassUser } from '../auth';
 import type { Clock } from '../clock';
@@ -42,8 +43,8 @@ export interface RouteAccess {
   requireAt: (place: Place) => void;
   /** The businesses of a campus where the person may do this route's thing: `every`, or the businesses. For lists. */
   businessesIn: (campusId: string) => 'every' | readonly string[];
-  /** The Businesses a role of theirs names for this route's thing: the only way into a limited Business. */
-  namedIn: (campusId: string) => readonly string[];
+  /** How far the person may do this route's thing in an office: open Businesses, limited ones, named ones. For lists. */
+  reachIn: (campusId: string) => Reach;
   /** May the person do some other thing at a place? For a part of a record that only some may see. */
   may: (permission: Permission, place: Place) => boolean;
   /** The roles the person holds now, each with its name and what it lets them do. */
@@ -203,7 +204,10 @@ export function route<Params = unknown, Query = unknown, Body = unknown>(
               asked = true;
               return access.businessesIn(permission, campusId);
             },
-            namedIn: (campusId) => access.namedIn(permission, campusId),
+            reachIn: (campusId) => {
+              asked = true;
+              return access.reachIn(permission, campusId);
+            },
             may: (other, at) => access.may(other, at),
             roles: () => access.roles(),
           },
