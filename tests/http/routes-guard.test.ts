@@ -94,13 +94,14 @@ describe('every route except /health has a permission check', () => {
     expect(unguarded(app)).toEqual(['DELETE (router)/everything']);
   });
 
-  it('in the code, only the wrapper, /health and the two dev-only parts add a route to Express', () => {
+  it('in the code, only the wrapper, /health and the dev-only parts add a route to Express', () => {
     const adds = /\.(get|post|put|patch|delete|all|route)\(\s*['"`/]|\bRouter\(/;
 
     // The dev-only stand-in for sign-in and the dev-only bench are the other places; tests of their own
     // hold each to development, and the bench behind the pass check.
     expect(sourceFilesWith(adds)).toEqual([
       'dev/bench-routes.ts',
+      'dev/bench-vault.ts',
       'dev/routes.ts',
       'routes/health.ts',
     ]);

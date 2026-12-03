@@ -3,6 +3,7 @@ import type { Knex } from 'knex';
 import { OFFICE_CATALOGUE, type Catalogue } from './access';
 import { requirePass, type PassSettings, type RefusedBecause } from './auth';
 import { benchRouter } from './dev/bench-routes';
+import { benchVaultRouter } from './dev/bench-vault';
 import { devRouter, type DevParts } from './dev/routes';
 import { systemClock, type Clock } from './clock';
 import { createErrorHandler, notFound } from './http/errors';
@@ -85,6 +86,13 @@ export function buildApp(parts: AppParts): Express {
         privateKey: parts.dev.privateKey,
         moduleId: parts.auth.moduleId,
       }),
+    );
+  }
+  if (parts.dev?.bench !== undefined && parts.vault !== undefined) {
+    // Development only: the bench saves files as Word would, into the stand-in for the shared account.
+    app.use(
+      '/bench/vault',
+      benchVaultRouter({ db: parts.db, vault: parts.vault, clock: parts.clock ?? systemClock }),
     );
   }
   mountRoutes(app, parts.routes ?? OFFICE_ROUTES, {

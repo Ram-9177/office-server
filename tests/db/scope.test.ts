@@ -25,6 +25,7 @@ describe('who sets the scope', () => {
       'db/seeds/people-and-structure.ts',
       'db/seeds/roles.ts',
       'dev/bench-routes.ts',
+      'dev/bench-vault.ts',
       'http/transaction.ts',
     ]);
   });

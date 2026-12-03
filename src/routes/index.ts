@@ -3,6 +3,7 @@ import { BUSINESS_ROUTES } from './businesses';
 import { DOCUMENT_ROUTES } from './documents';
 import { HISTORY_ROUTES } from './history';
 import { INBOX_ROUTES } from './inbox';
+import { lists } from './lists';
 import { MATTER_ROUTES } from './matters';
 import { me } from './me';
 import { ROLE_ROUTES } from './roles';
@@ -17,6 +18,7 @@ import { WORKING_ROUTES } from './working';
  */
 export const OFFICE_ROUTES: readonly RouteDefinition[] = [
   me,
+  lists,
   ...BUSINESS_ROUTES,
   ...MATTER_ROUTES,
   ...INBOX_ROUTES,

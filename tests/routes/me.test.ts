@@ -43,6 +43,7 @@ describe('GET /me: who the caller is in the office', () => {
           campusId: PERSON.anand.campusId,
           campusName: 'Head Office',
           businessId: null,
+          business: null,
           permissions: OFFICE_CATALOGUE.permissionsOf('records_owner'),
         },
         // He is also named for the limited Business, which his role for the whole office does not reach.
@@ -53,6 +54,7 @@ describe('GET /me: who the caller is in the office', () => {
           campusId: PERSON.anand.campusId,
           campusName: 'Head Office',
           businessId: BUSINESS.family.id,
+          business: { code: 'FH', name: 'Family Holdings' },
           permissions: OFFICE_CATALOGUE.permissionsOf('records_owner'),
         },
       ],

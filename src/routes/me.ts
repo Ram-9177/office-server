@@ -28,6 +28,16 @@ export const me = route({
       .whereIn('id', [...new Set(held.map((role) => role.campusId))])
       .select<{ id: string; name: string }[]>('id', 'name');
     const campusName = new Map(campuses.map((campus) => [campus.id, campus.name]));
+    // A role that names a Business says which: the switcher shows it by its name.
+    const named = await tx
+      .withSchema('office')
+      .table('businesses')
+      .whereIn(
+        'id',
+        held.flatMap((role) => role.businessId ?? []),
+      )
+      .select<{ id: string; code: string; name: string }[]>('id', 'code', 'name');
+    const business = new Map(named.map((each) => [each.id, { code: each.code, name: each.name }]));
 
     return {
       status: 200,
@@ -42,6 +52,7 @@ export const me = route({
           campusId: role.campusId,
           campusName: campusName.get(role.campusId) ?? null,
           businessId: role.businessId,
+          business: role.businessId === null ? null : (business.get(role.businessId) ?? null),
           permissions: role.permissions,
         })),
       },
