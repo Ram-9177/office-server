@@ -27,8 +27,8 @@ decisions every step shares. Each batch gets its own file here when it is built.
 | 1 | Businesses and Matters; who is named for a limited Business | built |
 | 2 | The vault and its stand-in; the Inbox; fingerprints; filing into a room and a Matter | built |
 | 3 | Working drafts and versions; Mark Final; revisions; withdraw; the file card | built |
-| 4 | Registers (inward, outward) and where each final went | next |
-| 5 | Search: text from Word, Excel and text files; one prompt over papers and registers | |
+| 4 | Registers (inward, outward) and where each final went | built |
+| 5 | Search: text from Word, Excel and text files; one prompt over papers and registers | next |
 | 6 | The office's own sign-in: logins, passwords, sessions; people and roles screens | |
 | 7 | Paper: print any version with a code, scan back onto that version | needs a yes: PDF and QR tools |
 | 8 | Who changed what: sessions, paragraph-level changes, compare two versions | |
@@ -71,9 +71,10 @@ Roles: `staff` (S), `records_owner` (R), `admin` (A), `chairman` (C). Two trusts
 | `office.revision.withdrawany` | Withdraw any stamped copy | R | 3 |
 | `office.copy.make` | Make a clean stamped copy for outside | S R | 3 |
 | `office.register.view` | See the inward and outward registers | S R C | 4 |
-| `office.register.add` | Add a register entry | S R | 4 |
+| `office.register.add` | Write a line in a register; strike a line you wrote yourself | S R | 4 |
+| `office.register.strike` | Strike any line of a register | R | 4 |
 | `office.submission.record` | Record where a final went | S R | 4 |
-| `office.setting.view` / `.change` | See and change the office's settings | A (R sees) | 4 |
+| `office.setting.view` / `.change` | See and change the office's settings | A (R sees) | with the first setting |
 
 Still to come with their batches: search, print, scans, changes, research checks, mail, mailboxes,
 connections for AI tools, people and logins.

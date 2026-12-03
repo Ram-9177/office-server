@@ -84,6 +84,8 @@ describe('where things live', () => {
         'sync_state',
         'revisions',
         'outward_copies',
+        'register_counters',
+        'register_entries',
       ].sort(),
     );
   });

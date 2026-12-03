@@ -128,6 +128,9 @@ const staffWork = [
   'office.draft.delete',
   'office.revision.withdraw',
   'office.copy.make',
+  'office.register.view',
+  'office.register.add',
+  'office.submission.record',
 ];
 
 /**
@@ -164,6 +167,10 @@ export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
     'office.revision.withdraw': 'Withdraw a stamped copy you stamped yourself',
     'office.revision.withdrawany': 'Withdraw any stamped copy',
     'office.copy.make': 'Make a clean copy of the current final, for outside the office',
+    'office.register.view': 'See the inward and outward registers',
+    'office.register.add': 'Write a line in a register, and strike a line you wrote yourself',
+    'office.register.strike': 'Strike any line of a register',
+    'office.submission.record': 'Record where a final went',
   },
   roles: {
     staff: { label: 'Office staff', permissions: staffWork },
@@ -178,6 +185,7 @@ export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
         'office.document.refile',
         'office.draft.deleteany',
         'office.revision.withdrawany',
+        'office.register.strike',
       ],
     },
     // The admin runs the system and does not read the papers: no document permission is ever added here.
@@ -202,6 +210,7 @@ export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
         'office.limited.reach',
         'office.document.view',
         'office.confidential.open',
+        'office.register.view',
       ],
     },
     // A trust, not a post: it opens the Confidential room wherever the person's other roles reach.

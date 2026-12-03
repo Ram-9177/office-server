@@ -24,6 +24,7 @@ import {
 import { typeOf } from '../services/kinds';
 import { findMatter, matters, refuseIfClosed, type MatterRow } from '../services/matters';
 import { pageOf } from '../services/reach';
+import { holdersOf, showEntry, wentOf } from '../services/registers';
 import { currentOf, revisions, showRevision, type RevisionRow } from '../services/revisions';
 import { VaultError } from '../vault';
 
@@ -112,6 +113,7 @@ export const DOCUMENT_ROUTES: RouteDefinition[] = [
           'versions.n as from_version',
         );
       const current = currentOf(stamped);
+      const went = await wentOf(tx, paper.id);
 
       return {
         status: 200,
@@ -121,7 +123,13 @@ export const DOCUMENT_ROUTES: RouteDefinition[] = [
           matter: { id: matter?.id ?? paper.matter_id, title: matter?.title ?? null },
           // True when the working file has moved on since the current final: the next stamp is due.
           changedSinceStamp: current !== undefined && current.fingerprint !== paper.fingerprint,
-          revisions: stamped.map((each) => showRevision(each, current)),
+          revisions: stamped.map((each) => ({
+            ...showRevision(each, current),
+            // Where this stamped copy went: who received it, on what day, how, and the proof.
+            went: went.filter((line) => line.revision_id === each.id).map(showEntry),
+          })),
+          // Who holds which final. `behind` marks a receiver who still holds an old one.
+          holders: holdersOf(went, stamped, current),
           versions: saved.map(showVersion),
         },
       };

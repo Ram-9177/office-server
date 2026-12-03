@@ -31,6 +31,7 @@ import {
   withdraw,
   type RevisionRow,
 } from '../services/revisions';
+import { wentOf } from '../services/registers';
 import { refuseStateMarks } from '../services/titles';
 import { extensionOf, fingerprintOf, VaultError } from '../vault';
 import { paperTags, paperTitle } from './inbox';
@@ -43,7 +44,7 @@ import { paperTags, paperTitle } from './inbox';
  * Whoever did the work presses the stamp: nobody approves, and the Chairman has nothing to click.
  * After a stamp the work goes on in the same file, and the next stamp follows.
  */
-const reason = (why: string) =>
+export const reason = (why: string) =>
   z
     .string({ error: why })
     .transform(tidy)
@@ -62,7 +63,7 @@ const tagToChange = (most: number, what: string) =>
     .optional();
 
 /** A paper, locked for this request, with its Business and its Matter. Hidden papers are "no such paper". */
-async function lockPaper(
+export async function lockPaper(
   tx: Knex.Transaction,
   id: string,
   access: Parameters<typeof enterBusiness>[0] & Parameters<typeof maySee>[0],
@@ -82,7 +83,7 @@ async function lockPaper(
 }
 
 /** What is filed under a closed Business or a closed Matter stays, read-only. */
-function refuseIfReadOnly(business: BusinessRow, matter: MatterRow): void {
+export function refuseIfReadOnly(business: BusinessRow, matter: MatterRow): void {
   const closed =
     business.state === 'closed' ? business.name : matter.state !== 'open' ? matter.title : null;
   if (closed !== null) {
@@ -102,7 +103,7 @@ const notWorking = () =>
   );
 
 /** A revision with its paper locked, its Business and its Matter. */
-async function lockRevision(
+export async function lockRevision(
   tx: Knex.Transaction,
   id: string,
   access: Parameters<typeof lockPaper>[2],
@@ -401,6 +402,16 @@ export const WORKING_ROUTES: RouteDefinition[] = [
           403,
           'NOT_YOURS',
           'You did not stamp this copy. The person who did or the records owner can withdraw it.',
+        );
+      }
+      const [gone] = (await wentOf(tx, revision.document_id)).filter(
+        (line) => line.revision_id === revision.id,
+      );
+      if (gone !== undefined && revision.withdrawn_at === null) {
+        throw new Refusal(
+          409,
+          'ALREADY_WENT',
+          `This copy has gone out: ${gone.party} holds it (${gone.number}). It cannot be taken back here. Mark a correction Final and send that.`,
         );
       }
       const done = await withdraw(tx, revision, { by: user.userId, at: now, reason: body.reason });

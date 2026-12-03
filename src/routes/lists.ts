@@ -3,6 +3,7 @@ import { BUSINESS_KINDS } from '../services/businesses';
 import { FILING_ROOMS } from '../services/documents';
 import { DOC_TYPES } from '../services/kinds';
 import { MATTER_KINDS } from '../services/matters';
+import { MODES } from '../services/registers';
 
 /**
  * `GET /lists`: the pick lists every screen shares, with the words a person reads, so that no screen
@@ -43,6 +44,7 @@ export const lists = route({
         rooms: FILING_ROOMS.map((key) => ({ key, ...ROOMS[key] })),
         businessKinds: BUSINESS_KINDS.map((key) => ({ key, label: BUSINESS_KIND_LABELS[key] })),
         matterKinds: MATTER_KINDS.map((key) => ({ key, label: MATTER_KIND_LABELS[key] })),
+        modes: Object.entries(MODES).map(([key, label]) => ({ key, label })),
       },
     });
   },
