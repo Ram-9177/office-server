@@ -19,6 +19,7 @@ Read this at the start of every sitting. **Keep it true:** change it at the end 
 - **Mail is many mailboxes** (Sri, 3 December): each owner connects their own (Microsoft 365, Gmail or
   IMAP), each with its own rule. Word, Excel and PDF stay in the one shared account. It is batch 9.
 - **Nothing is on GitHub.** The repositories do not exist there yet. Sri creates them, then the push.
+- **From batch 7 on, Sri builds in Antigravity** (3 December). How to pick up: `docs/HANDOVER_ANTIGRAVITY.md`.
 - **Next is batch 7:** paper (print with a code, scan back). Sri said yes on 3 December to the tools for PDF text, OCR, QR and cleaning
   the inside of Word files; each is still named in its batch's pull request.
 
