@@ -1,0 +1,54 @@
+{
+  "name": "office-server",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The API of the UOS Office module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "nodemon",
+    "test": "vitest run",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run check:fresh-db",
+    "check:fresh-db": "ts-node scripts/db/fresh-check.ts",
+    "db:up": "ts-node scripts/db/up.ts",
+    "db:down": "ts-node scripts/db/down.ts",
+    "db:migrate": "ts-node scripts/db/migrate.ts",
+    "db:seed": "ts-node scripts/db/seed.ts",
+    "db:reset": "ts-node scripts/db/reset.ts",
+    "auth:keys": "ts-node scripts/auth/keys.ts",
+    "load": "ts-node scripts/load/run.ts",
+    "auth:mint": "ts-node scripts/auth/mint.ts",
+    "prepare": "husky || true"
+  },
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "express": "^4.22.3",
+    "jsonwebtoken": "^9.0.3",
+    "knex": "^3.3.0",
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@types/autocannon": "^7.12.7",
+    "@types/express": "^4.17.25",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/node": "^20.19.43",
+    "@types/supertest": "^7.2.1",
+    "autocannon": "^9.0.0",
+    "eslint": "^9.39.5",
+    "husky": "^9.1.7",
+    "nodemon": "^3.1.14",
+    "prettier": "^3.10.1",
+    "supertest": "^7.3.2",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^4.1.12"
+  }
+}

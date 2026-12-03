@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest';
+import { sourceFilesWith } from '../support/source';
+
+/**
+ * Whose rows a transaction may see is decided in one place, from the pass, by the wrapper of a request.
+ * A feature never sets it, and never widens it. This test holds that as the code grows: a new file
+ * that sets a scope has to be added to these lists, where a reviewer sees it.
+ */
+describe('who sets the scope', () => {
+  it('only src/db/scope.ts writes the four values the database reads', () => {
+    expect(sourceFilesWith(/\bset_config\b/)).toEqual(['db/scope.ts']);
+  });
+
+  it('the four values are named in two places only: where they are written, and where the database reads them', () => {
+    expect(sourceFilesWith(/app\.(org_id|campus_id|campus_scope|allowed_campuses)/)).toEqual([
+      'db/migrations/20261125140000_row_level_security.ts',
+      'db/scope.ts',
+    ]);
+  });
+
+  it('a scope is opened only by the wrapper of a request, by the seeds, and by the dev-only bench', () => {
+    expect(sourceFilesWith(/\b(setScope|inScope)\s*\(/)).toEqual([
+      'db/scope.ts',
+      'db/seeds/people-and-structure.ts',
+      'db/seeds/roles.ts',
+      'dev/bench-routes.ts',
+      'http/transaction.ts',
+    ]);
+  });
+
+  it('the inbox, the outbox and the door log are touched in one place, and read by the dev-only bench', () => {
+    expect(sourceFilesWith(/'(inbox|outbox|door_log)'/)).toEqual([
+      'db/migrations/20261125160000_doors.ts',
+      'dev/bench-routes.ts',
+      'services/doors.ts',
+    ]);
+  });
+});
+
+/**
+ * The same care for the three tables of step 0.5: each is touched in one place, behind a few functions,
+ * so that who may do what, the history and the settings can each be replaced without touching a route.
+ */
+describe('who touches the roles, the history and the settings', () => {
+  const names = (table: string) =>
+    sourceFilesWith(new RegExp(`['"\`.]${table}\\b`)).filter(
+      (file) => !file.startsWith('db/migrations/'),
+    );
+
+  it('only src/access reads who holds which role; only the seeds write one, until step 1.2', () => {
+    expect(names('user_roles')).toEqual(['access/grants.ts', 'db/seeds/roles.ts']);
+  });
+
+  it('only the history service writes the history', () => {
+    expect(names('history')).toEqual(['services/history.ts']);
+  });
+
+  it('only the settings service reads and adds the values of settings', () => {
+    expect(names('setting_values')).toEqual(['services/settings.ts']);
+  });
+
+  it('no code asks for a role by its name: it asks "may this person do this, here?"', () => {
+    expect(sourceFilesWith(/\brole\s*(===|!==|==|!=)|(===|!==|==|!=)\s*\w+\.role\b/)).toEqual([]);
+  });
+});

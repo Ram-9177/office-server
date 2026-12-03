@@ -1,0 +1,6 @@
+# The documents are the requirements: Prettier must never rewrite them.
+docs/
+*.md
+package-lock.json
+dist/
+coverage/

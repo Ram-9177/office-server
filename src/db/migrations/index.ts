@@ -1,0 +1,37 @@
+import type { Knex } from 'knex';
+import * as schemaAccess from './20261125130000_schema_access';
+import * as shadowCopies from './20261125130100_shadow_copies';
+import * as rowLevelSecurity from './20261125140000_row_level_security';
+import * as doors from './20261125160000_doors';
+import * as rolesHistorySettings from './20261125150000_roles_history_settings';
+
+export interface OfficeMigration {
+  /** The file's name without `.ts`: a date, a time, then what it does. Knex records it and runs in this order. */
+  name: string;
+  up(knex: Knex): Promise<void>;
+  down(knex: Knex): Promise<void>;
+}
+
+/**
+ * Every migration, in the order it runs.
+ *
+ * They are listed here, by name, and not read from the folder: so they run the same way under ts-node,
+ * under the tests and after a build. A test fails if a file in this folder is missing from the list.
+ *
+ * Only add to the end. A migration that is on `development` has run somewhere: never edit it and never
+ * remove it; a fix is a new migration (Nihal's build guide §7). A test checks that too.
+ */
+export const MIGRATIONS: readonly OfficeMigration[] = [
+  { name: '20261125130000_schema_access', ...schemaAccess },
+  { name: '20261125130100_shadow_copies', ...shadowCopies },
+  { name: '20261125140000_row_level_security', ...rowLevelSecurity },
+  { name: '20261125150000_roles_history_settings', ...rolesHistorySettings },
+  { name: '20261125160000_doors', ...doors },
+];
+
+/** How Knex is given the list above. */
+export const migrationSource: Knex.MigrationSource<OfficeMigration> = {
+  getMigrations: () => Promise.resolve([...MIGRATIONS]),
+  getMigrationName: (migration) => migration.name,
+  getMigration: (migration) => Promise.resolve(migration),
+};

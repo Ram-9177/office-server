@@ -1,0 +1,254 @@
+import { z } from 'zod';
+import { Secret } from './secret';
+
+/** The names the server itself reads from the environment. */
+export const SERVER_ENV_NAMES = [
+  'NODE_ENV',
+  'PORT',
+  'DB_HOST',
+  'DB_PORT',
+  'DB_NAME',
+  'DB_APP_PASSWORD',
+  'AUTH_PUBLIC_KEY_PATH',
+  'MODULE_ID',
+] as const;
+/** The names only the `db:` commands and the tests read. The server never sees them. */
+export const TOOL_ENV_NAMES = [
+  'DB_TEST_NAME',
+  'DB_ADMIN_PASSWORD',
+  'DB_SUPERUSER_PASSWORD',
+] as const;
+/** Every name read from the environment. `.env.example` lists exactly these. */
+export const ENV_NAMES = [...SERVER_ENV_NAMES, ...TOOL_ENV_NAMES] as const;
+type EnvName = (typeof ENV_NAMES)[number];
+type Env = Record<string, string | undefined>;
+
+export type NodeEnv = 'development' | 'test' | 'production';
+
+/** Where the database is. */
+export interface DbAddress {
+  host: string;
+  port: number;
+  name: string;
+}
+
+/** What the server needs to reach the database: the address, and the password of the app login. */
+export interface DbSettings extends DbAddress {
+  appPassword: Secret;
+}
+
+/** What a migration needs: the address, and the password of the admin login. */
+export interface DbAdminSettings extends DbAddress {
+  adminPassword: Secret;
+}
+
+/** What the practice database of a laptop or a test machine needs: all three logins and both databases. */
+export interface DbLocalSettings extends DbAddress {
+  testName: string;
+  appPassword: Secret;
+  adminPassword: Secret;
+  superuserPassword: Secret;
+}
+
+/** What the server needs to check a pass (build guide §3.1). */
+export interface AuthSettings {
+  /** The file that holds the public key passes are checked against. */
+  publicKeyPath: string;
+  /** Office's own module id. A pass must carry it. */
+  moduleId: string;
+}
+
+export interface Config {
+  nodeEnv: NodeEnv;
+  port: number;
+  db: DbSettings;
+  auth: AuthSettings;
+}
+
+/** Thrown when the environment is wrong. The message names what to fix and never repeats a value. */
+export class ConfigError extends Error {
+  constructor(problems: string[], what = 'The server cannot start.') {
+    super(
+      [
+        `${what} Fix these settings (the names are in .env.example):`,
+        ...problems.map((problem) => `  - ${problem}`),
+      ].join('\n'),
+    );
+    this.name = 'ConfigError';
+  }
+}
+
+/** A fresh copy on a laptop sets only its passwords, so development and test fall back to these. */
+const LOCAL = {
+  port: 3000,
+  dbHost: '127.0.0.1',
+  dbPort: 5432,
+  dbName: 'office_dev',
+  dbTestName: 'office_test',
+  // The public half of the key pair "npm run auth:keys" makes on a laptop.
+  publicKeyPath: 'keys/dev-public.pem',
+  // What a laptop calls Office. The real value comes from the platform (question 9 in docs/README.md).
+  moduleId: 'office',
+};
+const TOOLS = 'The database command cannot run.';
+const NAME_RULE = 'a plain name: a small letter, then small letters, digits and underscores';
+
+const nodeEnvSchema = z.enum(['development', 'test', 'production']);
+const portSchema = z
+  .string()
+  .regex(/^\d{1,5}$/)
+  .transform(Number)
+  .pipe(z.number().int().min(1).max(65535));
+/** A host name or an address: letters, digits, dots, hyphens, colons. No space, no slash, no scheme. */
+const hostSchema = z.string().regex(/^[A-Za-z0-9.:-]{1,253}$/);
+/** A path to a file. Any text on one line; whether the file is right is checked when it is read. */
+const pathSchema = z.string().regex(/^[^\r\n]{1,1024}$/);
+/** A module id: letters, digits, dots, hyphens, underscores and colons, with no space. */
+const moduleIdSchema = z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/);
+/** A plain PostgreSQL name: a small letter, then small letters, digits and underscores, 63 at most. */
+const dbNameSchema = z.string().regex(/^[a-z][a-z0-9_]{0,62}$/);
+
+/** Reads one environment and collects every problem, so they can be fixed in one go. */
+class Reader {
+  readonly problems: string[] = [];
+  readonly nodeEnv: NodeEnv;
+
+  constructor(private readonly env: Env) {
+    const parsed = nodeEnvSchema.safeParse(this.read('NODE_ENV') ?? 'development');
+    if (!parsed.success) {
+      this.problems.push('NODE_ENV must be development, test or production.');
+    }
+    this.nodeEnv = parsed.success ? parsed.data : 'development';
+  }
+
+  /** An empty value counts as not set, as in a copied `.env.example`. */
+  read(name: EnvName): string | undefined {
+    const value = this.env[name]?.trim();
+    return value === undefined || value === '' ? undefined : value;
+  }
+
+  /** A value that has a local default. In production nothing is assumed. */
+  value<T>(name: EnvName, schema: z.ZodType<T>, local: T, mustBe: string): T {
+    const raw = this.read(name);
+    if (raw === undefined) {
+      if (this.nodeEnv === 'production') {
+        this.problems.push(`${name} is missing. In production nothing is assumed.`);
+      }
+      return local;
+    }
+    const parsed = schema.safeParse(raw);
+    if (!parsed.success) {
+      this.problems.push(`${name} must be ${mustBe}.`);
+      return local;
+    }
+    return parsed.data;
+  }
+
+  /** A password. It has no default anywhere: no password is ever written in the code or in Git. */
+  password(name: EnvName): Secret {
+    const raw = this.read(name);
+    if (raw === undefined) {
+      this.problems.push(
+        this.nodeEnv === 'production'
+          ? `${name} is missing. In production nothing is assumed.`
+          : `${name} is missing. On a laptop, run "npm run db:up": it writes .env with a password for that machine.`,
+      );
+    }
+    return new Secret(raw ?? '');
+  }
+
+  address(): DbAddress {
+    return {
+      host: this.value(
+        'DB_HOST',
+        hostSchema,
+        LOCAL.dbHost,
+        'a host name or an address, with no space and no slash',
+      ),
+      port: this.value('DB_PORT', portSchema, LOCAL.dbPort, 'a whole number from 1 to 65535'),
+      name: this.value('DB_NAME', dbNameSchema, LOCAL.dbName, NAME_RULE),
+    };
+  }
+
+  done(what?: string): void {
+    if (this.problems.length > 0) {
+      throw new ConfigError(this.problems, what);
+    }
+  }
+}
+
+/**
+ * Reads and checks the environment of the server. Call it once, at start.
+ * In development and test a missing value falls back to a local default; a password never does.
+ * In production nothing is assumed: a missing value refuses to start.
+ */
+export function loadConfig(env: Env): Config {
+  const reader = new Reader(env);
+  const port = reader.value('PORT', portSchema, LOCAL.port, 'a whole number from 1 to 65535');
+  const db: DbSettings = { ...reader.address(), appPassword: reader.password('DB_APP_PASSWORD') };
+  const auth: AuthSettings = {
+    publicKeyPath: reader.value(
+      'AUTH_PUBLIC_KEY_PATH',
+      pathSchema,
+      LOCAL.publicKeyPath,
+      'the path of one file',
+    ),
+    moduleId: reader.value(
+      'MODULE_ID',
+      moduleIdSchema,
+      LOCAL.moduleId,
+      'letters, digits, dots, hyphens, underscores or colons, with no space',
+    ),
+  };
+  reader.done();
+  return { nodeEnv: reader.nodeEnv, port, db, auth };
+}
+
+/** What `npm run db:migrate` reads: the admin login. It may run anywhere, production included. */
+export function loadDbAdminSettings(env: Env): DbAdminSettings {
+  const reader = new Reader(env);
+  const settings: DbAdminSettings = {
+    ...reader.address(),
+    adminPassword: reader.password('DB_ADMIN_PASSWORD'),
+  };
+  reader.done(TOOLS);
+  return settings;
+}
+
+/**
+ * What the practice database reads: `db:up`, `db:seed`, `db:reset` and the tests.
+ * It refuses production: made-up data and a database that may be wiped do not belong there.
+ * The test database is wiped at the start of every test run, so its name must end in `_test`
+ * and must not be the practice database.
+ */
+export function loadDbLocalSettings(env: Env): DbLocalSettings {
+  const reader = new Reader(env);
+  if (reader.nodeEnv === 'production') {
+    throw new ConfigError(
+      [
+        'NODE_ENV is production. The practice database, its made-up data and its reset never run there.',
+      ],
+      TOOLS,
+    );
+  }
+  const address = reader.address();
+  const testName = reader.value('DB_TEST_NAME', dbNameSchema, LOCAL.dbTestName, NAME_RULE);
+  if (!testName.endsWith('_test')) {
+    reader.problems.push(
+      'DB_TEST_NAME must end in _test: the tests wipe that database at every run.',
+    );
+  } else if (testName === address.name) {
+    reader.problems.push(
+      'DB_TEST_NAME must not be the same as DB_NAME: the tests wipe that database at every run.',
+    );
+  }
+  const settings: DbLocalSettings = {
+    ...address,
+    testName,
+    appPassword: reader.password('DB_APP_PASSWORD'),
+    adminPassword: reader.password('DB_ADMIN_PASSWORD'),
+    superuserPassword: reader.password('DB_SUPERUSER_PASSWORD'),
+  };
+  reader.done(TOOLS);
+  return settings;
+}

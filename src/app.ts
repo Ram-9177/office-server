@@ -1,0 +1,92 @@
+import express, { type Express } from 'express';
+import type { Knex } from 'knex';
+import { OFFICE_CATALOGUE, type Catalogue } from './access';
+import { requirePass, type PassSettings, type RefusedBecause } from './auth';
+import { benchRouter } from './dev/bench-routes';
+import { devRouter, type DevParts } from './dev/routes';
+import { systemClock, type Clock } from './clock';
+import { createErrorHandler, notFound } from './http/errors';
+import { mountRoutes, type RouteDefinition } from './http/route';
+import { OFFICE_ROUTES } from './routes';
+import { healthRouter } from './routes/health';
+
+/** What the app is built from. The tests give it their own parts; `index.ts` gives it the real ones. */
+export interface AppParts {
+  /** The connection of the app login. Every route works through it, inside the transaction of its request. */
+  db: Knex;
+  /** What a pass is checked against: the platform's public key, and Office's own module id. */
+  auth: PassSettings;
+  /** Where "now" comes from. The real time unless a test says otherwise. */
+  clock?: Clock;
+  /** Receives any failure a route did not handle. By default it goes to the console. */
+  report?: (err: unknown) => void;
+  /** Told why a pass was refused: the reason only, never the pass. By default nobody is told. */
+  onRefusedPass?: (because: RefusedBecause) => void;
+  /** The permissions and roles. Office's own unless a test brings a feature of its own. */
+  catalogue?: Catalogue;
+  /** The routes. Office's own unless a test brings a feature of its own. */
+  routes?: readonly RouteDefinition[];
+  /** The stand-in for UOS's sign-in. Given only by a development server; see `src/dev/routes.ts`. */
+  dev?: DevParts;
+}
+
+/** The most a caller may send in one request. */
+const BODY_LIMIT = '100kb';
+
+/**
+ * Builds the Express app without opening a port, so the tests can call it directly.
+ *
+ * The order matters. `GET /health` comes first: it is the only route that needs no pass.
+ * Then the pass check. Everything after it can only be reached with a good pass, so an address
+ * that does not exist answers 401 to a stranger and 404 only to someone who is signed in.
+ * What a caller sent is read only after the pass check, and only up to a limit.
+ * Then the routes, every one through `mountRoutes`, which gives each its permission check.
+ */
+export function buildApp(parts: AppParts): Express {
+  const app = express();
+  app.disable('x-powered-by');
+
+  app.use(healthRouter);
+  if (parts.dev !== undefined) {
+    // Development only: the dev page has no pass yet, so these two addresses come before the pass check.
+    app.use(
+      '/dev',
+      devRouter({
+        ...parts.dev,
+        moduleId: parts.auth.moduleId,
+        clock: parts.clock ?? systemClock,
+      }),
+    );
+  }
+
+  app.use(
+    requirePass({
+      ...parts.auth,
+      clock: parts.clock ?? systemClock,
+      onRefused: parts.onRefusedPass,
+    }),
+  );
+
+  app.use(express.json({ limit: BODY_LIMIT }));
+  if (parts.dev?.bench !== undefined) {
+    // Development only: the test bench. It sits behind the pass check, like everything below.
+    app.use(
+      '/bench',
+      benchRouter({
+        ...parts.dev.bench,
+        db: parts.db,
+        privateKey: parts.dev.privateKey,
+        moduleId: parts.auth.moduleId,
+      }),
+    );
+  }
+  mountRoutes(app, parts.routes ?? OFFICE_ROUTES, {
+    db: parts.db,
+    catalogue: parts.catalogue ?? OFFICE_CATALOGUE,
+    clock: parts.clock ?? systemClock,
+  });
+
+  app.use(notFound);
+  app.use(createErrorHandler(parts.report ?? ((err) => console.error(err))));
+  return app;
+}
