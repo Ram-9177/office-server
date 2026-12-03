@@ -9,6 +9,7 @@ import { createErrorHandler, notFound } from './http/errors';
 import { mountRoutes, type RouteDefinition } from './http/route';
 import { OFFICE_ROUTES } from './routes';
 import { healthRouter } from './routes/health';
+import type { Vaults } from './vault';
 
 /** What the app is built from. The tests give it their own parts; `index.ts` gives it the real ones. */
 export interface AppParts {
@@ -26,12 +27,16 @@ export interface AppParts {
   catalogue?: Catalogue;
   /** The routes. Office's own unless a test brings a feature of its own. */
   routes?: readonly RouteDefinition[];
+  /** Where the files live. Without it, a route that needs a file answers that the vault is away. */
+  vault?: Vaults;
   /** The stand-in for UOS's sign-in. Given only by a development server; see `src/dev/routes.ts`. */
   dev?: DevParts;
 }
 
 /** The most a caller may send in one request. */
 const BODY_LIMIT = '100kb';
+/** The most one file may weigh on its way in. The office's own limit, a setting, is below this. */
+export const FILE_LIMIT = '100mb';
 
 /**
  * Builds the Express app without opening a port, so the tests can call it directly.
@@ -68,6 +73,8 @@ export function buildApp(parts: AppParts): Express {
   );
 
   app.use(express.json({ limit: BODY_LIMIT }));
+  // A file comes in as its bytes, on the routes that take one, and as nothing else.
+  app.use(express.raw({ type: 'application/octet-stream', limit: FILE_LIMIT }));
   if (parts.dev?.bench !== undefined) {
     // Development only: the test bench. It sits behind the pass check, like everything below.
     app.use(
@@ -84,6 +91,8 @@ export function buildApp(parts: AppParts): Express {
     db: parts.db,
     catalogue: parts.catalogue ?? OFFICE_CATALOGUE,
     clock: parts.clock ?? systemClock,
+    vault: parts.vault,
+    report: parts.report,
   });
 
   app.use(notFound);

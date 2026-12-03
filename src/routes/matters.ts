@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { input, paged } from '../http/input';
 import { route, type RouteDefinition } from '../http/route';
 import { enterBusiness, findBusiness, tidy } from '../services/businesses';
+import { papersFollow } from '../services/documents';
 import {
   changeMatter,
   createMatter,
@@ -151,7 +152,7 @@ export const MATTER_ROUTES: RouteDefinition[] = [
         .strictObject({ title: title.optional(), kind: kind.optional() })
         .refine((sent) => Object.keys(sent).length > 0, { error: 'Say what to change.' }),
     },
-    async work({ tx, params, body, access, record, unchanged }) {
+    async work({ tx, params, body, access, record, unchanged, vault }) {
       const { matter, business } = await findMatter(tx, params.id);
       const place = enterBusiness(access, business);
 
@@ -160,6 +161,8 @@ export const MATTER_ROUTES: RouteDefinition[] = [
         unchanged();
         return { status: 200, body: showMatter(matter) };
       }
+      // The Matter's folder in the vault carries its title: its papers follow the new one.
+      if (done.after.title !== undefined) await papersFollow(tx, vault, business, matter, done.row);
       await record({
         place,
         recordType: 'matter',
@@ -236,11 +239,12 @@ export const MATTER_ROUTES: RouteDefinition[] = [
       params: z.object({ id: input.id() }),
       body: z.strictObject({ intoId: input.id('Pick the Matter to merge this one into.') }),
     },
-    async work({ tx, params, body, access, record }) {
+    async work({ tx, params, body, access, record, vault }) {
       const { business } = await findMatter(tx, params.id);
       const place = enterBusiness(access, business);
 
       const { from, into, was } = await mergeMatter(tx, params.id, body.intoId);
+      const papers = await papersFollow(tx, vault, business, from, into);
       await record({
         place,
         recordType: 'matter',
@@ -248,6 +252,7 @@ export const MATTER_ROUTES: RouteDefinition[] = [
         change: {
           before: { state: was, title: from.title },
           after: { state: 'merged', mergedInto: into.id, intoTitle: into.title },
+          papersMoved: papers,
         },
       });
       return { status: 200, body: showMatter(from) };

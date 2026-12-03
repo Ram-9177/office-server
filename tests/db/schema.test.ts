@@ -78,6 +78,10 @@ describe('where things live', () => {
         'door_log',
         'businesses',
         'matters',
+        'arrivals',
+        'documents',
+        'versions',
+        'sync_state',
       ].sort(),
     );
   });

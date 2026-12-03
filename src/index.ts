@@ -1,9 +1,22 @@
+import path from 'node:path';
+import type { Vaults } from './vault';
+import { standinVaults } from './vault/standin';
 import dotenv from 'dotenv';
 import { buildApp, type AppParts } from './app';
 import { loadPublicKey } from './auth';
 import { ConfigError, loadConfig, loadDbLocalSettings, type Config } from './config';
 import { connectAsAdmin, connectAsApp } from './db/knex';
 import { devPartsFor } from './dev/routes';
+
+/** The vault this server runs with. Microsoft's is its own batch of the build plan: until then it refuses to start. */
+function vaultFor(config: Config): Vaults {
+  if (config.vault.kind === 'standin') {
+    return standinVaults(path.resolve(process.cwd(), config.vault.dir));
+  }
+  throw new ConfigError([
+    'VAULT is microsoft, and the Microsoft vault is not built yet (batch 10 of the build plan).',
+  ]);
+}
 
 /** Starts the server. Everything else lives in `app.ts`, so the tests need no port. */
 function main(): void {
@@ -17,6 +30,8 @@ function main(): void {
       auth: { publicKey: loadPublicKey(config.auth.publicKeyPath), moduleId: config.auth.moduleId },
       // No connection is opened here: the first request that needs the database opens one.
       db: connectAsApp(config.db),
+      // The files: a folder of this machine on a laptop. Production's vault is Microsoft's.
+      vault: vaultFor(config),
     };
     // Development only: the dev page's sign-in stand-in and the test bench, whose clock the server then runs by.
     parts.dev = devPartsFor(config.nodeEnv, process.cwd(), () =>

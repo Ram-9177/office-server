@@ -9,6 +9,21 @@ export interface Reply {
   status: number;
   /** What is sent, as JSON. There is always something to send. */
   body: unknown;
+  /** Given, the answer is this file, and `body` is not sent. */
+  file?: FileReply;
+}
+
+/** A file a route hands back in place of JSON: its bytes, the name to save it under, and what kind it is. */
+export interface FileReply {
+  bytes: Buffer;
+  name: string;
+  type: string;
+}
+
+/** The header that names a file to save: a plain name for old browsers, and the real one beside it. */
+export function savedAs(name: string): string {
+  const plain = name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
+  return `attachment; filename="${plain}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 }
 
 /** What a route's work is handed. */
@@ -18,6 +33,12 @@ export interface RequestContext {
   /** Who is calling: the checked fields of the pass. */
   user: PassUser;
   req: Request;
+  /**
+   * Work to do once the request's changes are saved for good, and never if they were undone: taking
+   * the old copy of a file out of the vault after its new place has been written down. If it fails,
+   * the request has still succeeded; the failure is reported, and what was left behind is harmless.
+   */
+  afterCommit: (later: () => Promise<void>) => void;
 }
 
 /**
@@ -45,24 +66,51 @@ function asJson(body: unknown): string {
 export function transactional(
   db: Knex,
   work: (context: RequestContext) => Promise<Reply>,
+  report: (err: unknown) => void = (err) => console.error(err),
 ): RequestHandler {
   return (req, res, next) => {
+    const later: (() => Promise<void>)[] = [];
     Promise.resolve()
       .then(() => {
         const user = passUser(req);
         return inScope(db, user, async (tx) => {
-          const reply = await work({ tx, user, req });
+          const reply = await work({ tx, user, req, afterCommit: (each) => later.push(each) });
           if (reply.status < 200 || reply.status > 299) {
             // Rolls the transaction back. A route that wants to say no must throw a Refusal.
             throw new Error(
               `A route gave back status ${reply.status}. To refuse a request, throw a Refusal.`,
             );
           }
-          return { status: reply.status, json: asJson(reply.body) };
+          return reply.file === undefined
+            ? { status: reply.status, json: asJson(reply.body) }
+            : { status: reply.status, file: reply.file };
         });
       })
-      .then(({ status, json }) => {
-        res.status(status).type('application/json').send(json);
+      .then(async (out) => {
+        // The transaction is committed. What was left for afterwards is done now, in order.
+        for (const each of later) {
+          try {
+            await each();
+          } catch (err) {
+            report(err);
+          }
+        }
+        return out;
+      })
+      .then((out) => {
+        if (out.file === undefined) {
+          res.status(out.status).type('application/json').send(out.json);
+          return;
+        }
+        // A file is always handed over to be saved, never shown by the browser as a page of ours:
+        // a paper someone uploaded must not be able to run as part of the app.
+        res
+          .status(out.status)
+          .set('Content-Type', out.file.type)
+          .set('Content-Disposition', savedAs(out.file.name))
+          .set('X-Content-Type-Options', 'nosniff')
+          .set('Cache-Control', 'private, no-store')
+          .send(out.file.bytes);
       })
       .catch(next);
   };

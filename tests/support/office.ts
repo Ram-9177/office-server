@@ -2,7 +2,9 @@ import type { Express } from 'express';
 import type { Knex } from 'knex';
 import request, { type Response } from 'supertest';
 import { PERSON } from '../../src/db/seeds/people-and-structure';
-import { realApp } from './app';
+import { CAMPUS } from '../../src/db/seeds/people-and-structure';
+import type { Vault } from '../../src/vault';
+import { realApp, testVaults } from './app';
 import { NOW, passFor } from './passes';
 
 type Person = (typeof PERSON)[keyof typeof PERSON];
@@ -34,6 +36,25 @@ export function office(db: Knex, parts: Parameters<typeof realApp>[1] = {}) {
       put: (address: string, body: object = {}, role?: string) =>
         signed(request(app).put(address).send(body), role),
       delete: (address: string, role?: string) => signed(request(app).delete(address), role),
+      /** Drops a file into the Inbox: its bytes, sent as they are, under the name it has on the computer. */
+      drop: (name: string, bytes: Buffer | string, keep: { private?: boolean } = {}) =>
+        signed(
+          request(app)
+            .post(
+              `/inbox/files?name=${encodeURIComponent(name)}${keep.private === true ? '&private=true' : ''}`,
+            )
+            .set('Content-Type', 'application/octet-stream')
+            .send(typeof bytes === 'string' ? Buffer.from(bytes) : bytes),
+        ),
+      /** Fetches a file: the answer's body is its bytes. */
+      fetch: (address: string) =>
+        signed(request(app).get(address))
+          .buffer(true)
+          .parse((res, done) => {
+            const parts: Buffer[] = [];
+            res.on('data', (part: Buffer) => parts.push(part));
+            res.on('end', () => done(null, Buffer.concat(parts)));
+          }),
     };
   };
   return { app, as };
@@ -42,3 +63,7 @@ export function office(db: Knex, parts: Parameters<typeof realApp>[1] = {}) {
 /** The rows of a paged answer, as the names (or another field) a test compares. */
 export const column = <T = string>(res: Response, field = 'name'): T[] =>
   (res.body as { rows: Record<string, T>[] }).rows.map((row) => row[field] as T);
+
+/** The vault of the head office in this test file: to look at what the app did, or to save into it as Word does. */
+export const headOfficeVault = (): Vault =>
+  testVaults.of({ orgId: CAMPUS.aMain.orgId, campusId: CAMPUS.aMain.id });

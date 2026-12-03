@@ -11,6 +11,8 @@ export const SERVER_ENV_NAMES = [
   'DB_APP_PASSWORD',
   'AUTH_PUBLIC_KEY_PATH',
   'MODULE_ID',
+  'VAULT',
+  'VAULT_DIR',
 ] as const;
 /** The names only the `db:` commands and the tests read. The server never sees them. */
 export const TOOL_ENV_NAMES = [
@@ -58,11 +60,18 @@ export interface AuthSettings {
   moduleId: string;
 }
 
+/**
+ * Where the files live. `standin` keeps them in a folder of this machine, for development and tests.
+ * `microsoft` is the one shared Microsoft 365 account's SharePoint site (its own batch).
+ */
+export type VaultSettings = { kind: 'standin'; dir: string } | { kind: 'microsoft' };
+
 export interface Config {
   nodeEnv: NodeEnv;
   port: number;
   db: DbSettings;
   auth: AuthSettings;
+  vault: VaultSettings;
 }
 
 /** Thrown when the environment is wrong. The message names what to fix and never repeats a value. */
@@ -89,6 +98,9 @@ const LOCAL = {
   publicKeyPath: 'keys/dev-public.pem',
   // What a laptop calls Office. The real value comes from the platform (question 9 in docs/README.md).
   moduleId: 'office',
+  // On a laptop the files are kept in this folder, which is never in Git.
+  vault: 'standin' as const,
+  vaultDir: '.vault',
 };
 const TOOLS = 'The database command cannot run.';
 const NAME_RULE = 'a plain name: a small letter, then small letters, digits and underscores';
@@ -103,6 +115,7 @@ const portSchema = z
 const hostSchema = z.string().regex(/^[A-Za-z0-9.:-]{1,253}$/);
 /** A path to a file. Any text on one line; whether the file is right is checked when it is read. */
 const pathSchema = z.string().regex(/^[^\r\n]{1,1024}$/);
+const vaultSchema = z.enum(['standin', 'microsoft']);
 /** A module id: letters, digits, dots, hyphens, underscores and colons, with no space. */
 const moduleIdSchema = z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/);
 /** A plain PostgreSQL name: a small letter, then small letters, digits and underscores, 63 at most. */
@@ -140,6 +153,18 @@ class Reader {
     if (!parsed.success) {
       this.problems.push(`${name} must be ${mustBe}.`);
       return local;
+    }
+    return parsed.data;
+  }
+
+  /** A value that is never needed in production, so it has a default everywhere. */
+  optional<T>(name: EnvName, schema: z.ZodType<T>, usual: T, mustBe: string): T {
+    const raw = this.read(name);
+    if (raw === undefined) return usual;
+    const parsed = schema.safeParse(raw);
+    if (!parsed.success) {
+      this.problems.push(`${name} must be ${mustBe}.`);
+      return usual;
     }
     return parsed.data;
   }
@@ -200,8 +225,21 @@ export function loadConfig(env: Env): Config {
       'letters, digits, dots, hyphens, underscores or colons, with no space',
     ),
   };
+  const kind = reader.value('VAULT', vaultSchema, LOCAL.vault, 'standin or microsoft');
+  const dir = reader.optional('VAULT_DIR', pathSchema, LOCAL.vaultDir, 'the path of one folder');
+  if (kind === 'standin' && reader.nodeEnv === 'production') {
+    reader.problems.push(
+      'VAULT is standin. In production the files must live in the Microsoft 365 account: set VAULT to microsoft.',
+    );
+  }
   reader.done();
-  return { nodeEnv: reader.nodeEnv, port, db, auth };
+  return {
+    nodeEnv: reader.nodeEnv,
+    port,
+    db,
+    auth,
+    vault: kind === 'standin' ? { kind, dir } : { kind },
+  };
 }
 
 /** What `npm run db:migrate` reads: the admin login. It may run anywhere, production included. */

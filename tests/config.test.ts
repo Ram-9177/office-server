@@ -17,6 +17,7 @@ const production = {
   DB_APP_PASSWORD: 'app-password-of-production',
   AUTH_PUBLIC_KEY_PATH: '/run/secrets/uos-public.pem',
   MODULE_ID: 'office-prod-7',
+  VAULT: 'microsoft',
 };
 
 function messageOf(act: () => unknown): string {
@@ -332,5 +333,28 @@ describe('settings for the practice database (a laptop or a test machine)', () =
 
     expect(message).toContain('DB_TEST_NAME');
     expect(message).not.toMatch(/hunter/i);
+  });
+});
+
+describe('config: where the files live', () => {
+  it('on a laptop it is the stand-in, in a folder beside the code, unless another folder is named', () => {
+    expect(loadConfig(laptop).vault).toEqual({ kind: 'standin', dir: '.vault' });
+    expect(loadConfig({ ...laptop, VAULT_DIR: '/tmp/office-files' }).vault).toEqual({
+      kind: 'standin',
+      dir: '/tmp/office-files',
+    });
+  });
+
+  it('production must say where, and never the stand-in: there the files live in Microsoft 365', () => {
+    expect(loadConfig(production).vault).toEqual({ kind: 'microsoft' });
+    expect(messageOf(() => loadConfig({ ...production, VAULT: '' }))).toContain(
+      'VAULT is missing. In production nothing is assumed.',
+    );
+    expect(messageOf(() => loadConfig({ ...production, VAULT: 'standin' }))).toContain(
+      'VAULT is standin. In production the files must live in the Microsoft 365 account',
+    );
+    expect(messageOf(() => loadConfig({ ...laptop, VAULT: 'dropbox' }))).toContain(
+      'VAULT must be standin or microsoft.',
+    );
   });
 });

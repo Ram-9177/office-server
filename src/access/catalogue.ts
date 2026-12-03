@@ -114,7 +114,16 @@ export function defineCatalogue(source: CatalogueSource): Catalogue {
 const enter = ['office.me.view'];
 
 /** What office staff may do. The records owner may do all of it too. */
-const staffWork = [...enter, 'office.business.view', 'office.matter.view', 'office.matter.create'];
+const staffWork = [
+  ...enter,
+  'office.business.view',
+  'office.matter.view',
+  'office.matter.create',
+  'office.inbox.view',
+  'office.inbox.add',
+  'office.inbox.file',
+  'office.document.view',
+];
 
 /**
  * The Office's own catalogue.
@@ -137,6 +146,12 @@ export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
     'office.role.view': 'See who holds which role',
     'office.role.give': 'Give a role, or end one',
     'office.history.view': 'Read the record of every act',
+    'office.inbox.view': 'See what is waiting in the Inbox',
+    'office.inbox.add': 'Drop a file into the Inbox',
+    'office.inbox.file': 'File a paper from the Inbox, or remove what is not a paper',
+    'office.document.view': 'See and open the papers of the Businesses open to you',
+    'office.document.refile': 'Move a paper to another Matter or another room',
+    'office.confidential.open': 'Open the Confidential room',
   },
   roles: {
     staff: { label: 'Office staff', permissions: staffWork },
@@ -148,6 +163,7 @@ export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
         'office.matter.manage',
         'office.role.view',
         'office.history.view',
+        'office.document.refile',
       ],
     },
     // The admin runs the system and does not read the papers: no document permission is ever added here.
@@ -165,9 +181,20 @@ export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
     // The Chairman has nothing to click. His role lets him look, everywhere.
     chairman: {
       label: 'Chairman',
-      permissions: [...enter, 'office.business.view', 'office.matter.view', 'office.limited.reach'],
+      permissions: [
+        ...enter,
+        'office.business.view',
+        'office.matter.view',
+        'office.limited.reach',
+        'office.document.view',
+        'office.confidential.open',
+      ],
     },
-    confidential_reader: { label: 'Confidential room', permissions: enter },
+    // A trust, not a post: it opens the Confidential room wherever the person's other roles reach.
+    confidential_reader: {
+      label: 'Confidential room',
+      permissions: [...enter, 'office.confidential.open'],
+    },
     chairman_mail_reader: { label: "Chairman's mailbox", permissions: enter },
   },
 });

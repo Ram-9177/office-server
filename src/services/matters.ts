@@ -180,22 +180,8 @@ export async function setMatterState(
 }
 
 /**
- * What follows a Matter when it is merged into another: each later step that files something under a
- * Matter adds its own line here, so that files and history follow (the plan, "Merge twins").
- */
-export type FollowsAMerge = (
-  tx: Knex.Transaction,
-  from: MatterRow,
-  into: MatterRow,
-) => Promise<void>;
-const followers: FollowsAMerge[] = [];
-export function onMerge(follow: FollowsAMerge): void {
-  followers.push(follow);
-}
-
-/**
  * Merges one Matter into another of the same Business. The one that goes keeps its row and says where
- * it went; everything filed under it follows. Both rows are locked, in the order of their ids, so two
+ * it went. What is filed under it follows: the route moves its papers (`papersFollow`). Both rows are locked, in the order of their ids, so two
  * merges that cross each other cannot both go through.
  */
 export async function mergeMatter(
@@ -234,6 +220,5 @@ export async function mergeMatter(
     .update({ state: 'merged', merged_into: into.id, updated_at: tx.fn.now() })
     .returning<MatterRow[]>('*');
   if (gone === undefined) throw noSuchMatter();
-  for (const follow of followers) await follow(tx, gone, into);
   return { from: gone, into, was: from.state };
 }

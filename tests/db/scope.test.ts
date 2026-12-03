@@ -30,7 +30,10 @@ describe('who sets the scope', () => {
   });
 
   it('the inbox, the outbox and the door log are touched in one place, and read by the dev-only bench', () => {
-    expect(sourceFilesWith(/'(inbox|outbox|door_log)'/)).toEqual([
+    // The three tables of the doors, by name: not the Inbox room of the vault, nor a permission.
+    expect(
+      sourceFilesWith(/table\('(inbox|outbox|door_log)'\)|office\.(inbox|outbox|door_log)\b(?!\.)/),
+    ).toEqual([
       'db/migrations/20261125160000_doors.ts',
       'dev/bench-routes.ts',
       'services/doors.ts',

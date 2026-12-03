@@ -1,3 +1,4 @@
+import { VaultError, type Vault, type Vaults } from '../vault';
 import type { Express, RequestHandler } from 'express';
 import type { Knex } from 'knex';
 import type { ZodType } from 'zod';
@@ -81,6 +82,10 @@ export interface RouteContext<Params, Query, Body> {
   unchanged: () => void;
   /** For an act: the role it is done as at a place that was asked for with `requireAt`. */
   actingAt: (place: Place) => Grant;
+  /** The vault of the caller's office: where its files live. */
+  vault: Vault;
+  /** Work to do once this request's changes are saved for good, and never if they were undone. */
+  afterCommit: (later: () => Promise<void>) => void;
 }
 
 interface RouteSource<Params, Query, Body> {
@@ -106,6 +111,10 @@ export interface RouteParts {
   db: Knex;
   catalogue: Catalogue;
   clock: Clock;
+  /** Where the files live. Without it, a route that needs a file answers that the vault is away. */
+  vault?: Vaults;
+  /** Told of a failure in work done after a request was saved. */
+  report?: (err: unknown) => void;
 }
 
 /** A route, ready to be mounted. It is made by `route` and by nothing else. */
@@ -141,110 +150,122 @@ export function route<Params = unknown, Query = unknown, Body = unknown>(
     kind,
     place,
     checksParams: source.input?.params !== undefined,
-    handler: ({ db, catalogue, clock }) =>
-      transactional(db, async ({ tx, user, req }) => {
-        const now = clock.now();
-        const sent = req.get(ROLE_HEADER);
-        const picked =
-          sent === undefined
-            ? undefined
-            : parseInput(
-                input.id('The role sent with this request cannot be read. Pick your role again.'),
-                sent,
-              );
-        const access = accessOf(catalogue, await liveGrants(tx, user.userId, now), picked);
+    handler: ({ db, catalogue, clock, vault: vaults, report }) =>
+      transactional(
+        db,
+        async ({ tx, user, req, afterCommit }) => {
+          const now = clock.now();
+          const sent = req.get(ROLE_HEADER);
+          const picked =
+            sent === undefined
+              ? undefined
+              : parseInput(
+                  input.id('The role sent with this request cannot be read. Pick your role again.'),
+                  sent,
+                );
+          const access = accessOf(catalogue, await liveGrants(tx, user.userId, now), picked);
 
-        if (!access.holdsAnywhere(permission)) {
-          throw await refusalAtTheGate(tx, catalogue, user.userId, permission, now);
-        }
-
-        const shapes = source.input ?? {};
-        let params: unknown;
-        if (shapes.params !== undefined) {
-          const read = shapes.params.safeParse(req.params);
-          // An id in the address that is not an id names nothing: the same answer as an address nobody has.
-          if (!read.success)
-            throw new Refusal(404, 'NOT_FOUND', 'There is nothing at this address.');
-          params = read.data;
-        }
-        // What a route has no shape for never reaches its work.
-        const query = shapes.query === undefined ? undefined : parseInput(shapes.query, req.query);
-        const body = shapes.body === undefined ? undefined : parseInput(shapes.body, req.body);
-
-        let asked = place === 'anywhere';
-        let written = 0;
-        let saidUnchanged = false;
-        const roles = new Map<string, Grant>();
-        const onlyAnAct = (what: string) => {
-          if (kind !== 'act') throw new Error(`${name} is a read: ${what} is for an act.`);
-        };
-        const roleAt = (at: Place): Grant => {
-          const grant = roles.get(key(at));
-          if (grant === undefined) {
-            throw new Error(`${name} used a place it had not asked for with requireAt.`);
+          if (!access.holdsAnywhere(permission)) {
+            throw await refusalAtTheGate(tx, catalogue, user.userId, permission, now);
           }
-          return grant;
-        };
 
-        const reply = await source.work({
-          tx,
-          user,
-          now,
-          clockStands: clock.stands?.() ?? false,
-          params: params as Params,
-          query: query as Query,
-          body: body as Body,
-          access: {
-            requireAt: (at) => {
-              if (kind === 'act') roles.set(key(at), access.actingAs(permission, at));
-              else access.mustAllow(permission, at);
-              asked = true;
-            },
-            businessesIn: (campusId) => {
-              asked = true;
-              return access.businessesIn(permission, campusId);
-            },
-            reachIn: (campusId) => {
-              asked = true;
-              return access.reachIn(permission, campusId);
-            },
-            may: (other, at) => access.may(other, at),
-            roles: () => access.roles(),
-          },
-          record: async (entry) => {
-            onlyAnAct('record()');
-            await writeHistory(tx, {
-              orgId: user.orgId,
-              place: entry.place,
-              at: now,
-              actorId: user.userId,
-              as: roleAt(entry.place),
-              act: permission,
-              recordType: entry.recordType,
-              recordId: entry.recordId,
-              change: entry.change,
-            });
-            written += 1;
-          },
-          unchanged: () => {
-            onlyAnAct('unchanged()');
-            saidUnchanged = true;
-          },
-          actingAt: (at) => {
-            onlyAnAct('actingAt()');
-            return roleAt(at);
-          },
-        });
+          const shapes = source.input ?? {};
+          let params: unknown;
+          if (shapes.params !== undefined) {
+            const read = shapes.params.safeParse(req.params);
+            // An id in the address that is not an id names nothing: the same answer as an address nobody has.
+            if (!read.success)
+              throw new Refusal(404, 'NOT_FOUND', 'There is nothing at this address.');
+            params = read.data;
+          }
+          // What a route has no shape for never reaches its work.
+          const query =
+            shapes.query === undefined ? undefined : parseInput(shapes.query, req.query);
+          const body = shapes.body === undefined ? undefined : parseInput(shapes.body, req.body);
 
-        // Thrown, so the transaction is rolled back: nothing a faulty route did is kept.
-        if (!asked) {
-          throw new Error(`${name} answered without asking whether the person may do this here.`);
-        }
-        if (kind === 'act' && written === 0 && !saidUnchanged) {
-          throw new Error(`${name} is an act, and answered without writing the history.`);
-        }
-        return reply;
-      }),
+          let asked = place === 'anywhere';
+          let written = 0;
+          let saidUnchanged = false;
+          const roles = new Map<string, Grant>();
+          const onlyAnAct = (what: string) => {
+            if (kind !== 'act') throw new Error(`${name} is a read: ${what} is for an act.`);
+          };
+          const roleAt = (at: Place): Grant => {
+            const grant = roles.get(key(at));
+            if (grant === undefined) {
+              throw new Error(`${name} used a place it had not asked for with requireAt.`);
+            }
+            return grant;
+          };
+
+          const reply = await source.work({
+            tx,
+            user,
+            now,
+            clockStands: clock.stands?.() ?? false,
+            params: params as Params,
+            query: query as Query,
+            body: body as Body,
+            access: {
+              requireAt: (at) => {
+                if (kind === 'act') roles.set(key(at), access.actingAs(permission, at));
+                else access.mustAllow(permission, at);
+                asked = true;
+              },
+              businessesIn: (campusId) => {
+                asked = true;
+                return access.businessesIn(permission, campusId);
+              },
+              reachIn: (campusId) => {
+                asked = true;
+                return access.reachIn(permission, campusId);
+              },
+              may: (other, at) => access.may(other, at),
+              roles: () => access.roles(),
+            },
+            record: async (entry) => {
+              onlyAnAct('record()');
+              await writeHistory(tx, {
+                orgId: user.orgId,
+                place: entry.place,
+                at: now,
+                actorId: user.userId,
+                as: roleAt(entry.place),
+                act: permission,
+                recordType: entry.recordType,
+                recordId: entry.recordId,
+                change: entry.change,
+              });
+              written += 1;
+            },
+            unchanged: () => {
+              onlyAnAct('unchanged()');
+              saidUnchanged = true;
+            },
+            actingAt: (at) => {
+              onlyAnAct('actingAt()');
+              return roleAt(at);
+            },
+            afterCommit,
+            get vault(): Vault {
+              if (vaults === undefined) {
+                throw new VaultError('AWAY', 'This server was started without a vault.');
+              }
+              return vaults.of({ orgId: user.orgId, campusId: user.campusId });
+            },
+          });
+
+          // Thrown, so the transaction is rolled back: nothing a faulty route did is kept.
+          if (!asked) {
+            throw new Error(`${name} answered without asking whether the person may do this here.`);
+          }
+          if (kind === 'act' && written === 0 && !saidUnchanged) {
+            throw new Error(`${name} is an act, and answered without writing the history.`);
+          }
+          return reply;
+        },
+        report,
+      ),
   };
 }
 

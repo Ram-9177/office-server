@@ -19,3 +19,6 @@ keys/
 
 # what the test bench remembers on this machine
 .bench/
+
+# the files of the stand-in vault on this machine
+.vault/

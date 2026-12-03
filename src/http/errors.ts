@@ -1,3 +1,4 @@
+import { VaultError } from '../vault';
 import type { ErrorRequestHandler, RequestHandler } from 'express';
 
 /** The one shape of every error the API sends: a sentence a person can read, and a short code. */
@@ -83,6 +84,22 @@ export function createErrorHandler(report: (err: unknown) => void): ErrorRequest
       return;
     }
     report(err);
+    if (err instanceof VaultError && (err.code === 'AWAY' || err.code === 'NOT_FOUND')) {
+      const away: ApiError =
+        err.code === 'AWAY'
+          ? {
+              error:
+                'The file store is not answering. Nothing was changed. Please try again in a moment.',
+              code: 'VAULT_AWAY',
+            }
+          : {
+              error:
+                'This file is no longer in the file store. Nothing was changed. Tell the records owner.',
+              code: 'FILE_MISSING',
+            };
+      res.status(err.code === 'AWAY' ? 503 : 409).json(away);
+      return;
+    }
     if (isBusy(err)) {
       const busy: ApiError = {
         error: 'The server is busy. Nothing was changed. Please try again in a moment.',

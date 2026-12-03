@@ -211,7 +211,9 @@ describe('every table is protected', () => {
 
     // A new table is added to this list by name, and the loop below then checks that it is protected.
     expect(tables.map((table) => table.name)).toEqual([
+      'arrivals',
       'businesses',
+      'documents',
       'door_log',
       'history',
       'inbox',
@@ -221,8 +223,10 @@ describe('every table is protected', () => {
       'shadow_campuses',
       'shadow_departments',
       'shadow_users',
+      'sync_state',
       'test_notes',
       'user_roles',
+      'versions',
     ]);
     for (const table of tables) {
       expect(table).toEqual({
@@ -253,7 +257,7 @@ describe('every table is protected', () => {
         permissive: 'PERMISSIVE',
       });
     }
-    expect(policies).toHaveLength(12);
+    expect(policies).toHaveLength(16);
   });
 
   it("Knex's own two tables hold no office data, and the API login cannot read them at all", async () => {

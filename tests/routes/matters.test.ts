@@ -223,6 +223,7 @@ describe('merging twins: two Matters that turn out to be the same', () => {
     expect((history.body as { rows: { change: object }[] }).rows[0]?.change).toEqual({
       before: { state: 'open', title: 'Hostel DPR' },
       after: { state: 'merged', mergedInto: MATTER.hostelDpr.id, intoTitle: 'Hostel Block DPR' },
+      papersMoved: 0,
     });
     // Its title is free again: the twin is gone from the lists.
     expect((await as(PERSON.babu).post(inUni, { title: 'Hostel DPR' })).status).toBe(201);
