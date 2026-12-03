@@ -86,6 +86,7 @@ describe('where things live', () => {
         'outward_copies',
         'register_counters',
         'register_entries',
+        'document_texts',
       ].sort(),
     );
   });

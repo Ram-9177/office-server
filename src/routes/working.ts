@@ -32,6 +32,7 @@ import {
   type RevisionRow,
 } from '../services/revisions';
 import { wentOf } from '../services/registers';
+import { readTextOf } from '../services/texts';
 import { refuseStateMarks } from '../services/titles';
 import { extensionOf, fingerprintOf, VaultError } from '../vault';
 import { paperTags, paperTitle } from './inbox';
@@ -194,6 +195,7 @@ export const WORKING_ROUTES: RouteDefinition[] = [
           after: { fingerprint: saved.fingerprint, size: saved.size },
         },
       });
+      await readTextOf(tx, vault, updated, now, body);
       return { status: 201, body: { ...showDocument(updated), version: showVersion(version) } };
     },
   }),
@@ -374,6 +376,8 @@ export const WORKING_ROUTES: RouteDefinition[] = [
           fingerprint: revision.fingerprint,
         },
       });
+      // If Word had saved the file since the last look, its words are read now too.
+      await readTextOf(tx, vault, paper, now);
       return {
         status: 201,
         body: { ...showDocument(paper), revision: showRevision(revision, revision) },

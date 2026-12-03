@@ -8,6 +8,7 @@ import { MATTER_ROUTES } from './matters';
 import { me } from './me';
 import { REGISTER_ROUTES } from './register';
 import { ROLE_ROUTES } from './roles';
+import { SEARCH_ROUTES } from './search';
 import { WORKING_ROUTES } from './working';
 
 /**
@@ -26,6 +27,7 @@ export const OFFICE_ROUTES: readonly RouteDefinition[] = [
   ...DOCUMENT_ROUTES,
   ...WORKING_ROUTES,
   ...REGISTER_ROUTES,
+  ...SEARCH_ROUTES,
   ...ROLE_ROUTES,
   ...HISTORY_ROUTES,
 ];

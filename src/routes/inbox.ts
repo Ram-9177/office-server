@@ -1,3 +1,4 @@
+import { readStaleTexts, readTextOf } from '../services/texts';
 import { z } from 'zod';
 import { Refusal } from '../http/errors';
 import { input, paged } from '../http/input';
@@ -202,8 +203,10 @@ export const INBOX_ROUTES: RouteDefinition[] = [
       const seen = await lookInInbox(tx, vault, office, now, access);
       // The same look reads the Working room: what Word saved there is the next version of its paper.
       const worked = await lookInWorking(tx, vault, office, now);
+      // And the words of any paper whose file changed are read again, a few at a time.
+      const read = await readStaleTexts(tx, vault, user.campusId, now);
       unchanged();
-      return { status: 200, body: { ...seen, ...worked } };
+      return { status: 200, body: { ...seen, ...worked, read } };
     },
   }),
 
@@ -369,6 +372,8 @@ export const INBOX_ROUTES: RouteDefinition[] = [
           },
         },
       });
+      // Its words are read for search in the same act: found from the first minute.
+      await readTextOf(tx, vault, paper, now);
       return { status: 201, body: showDocument(paper) };
     },
   }),

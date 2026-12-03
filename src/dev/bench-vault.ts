@@ -1,3 +1,4 @@
+import { makeDocx } from '../text/extract';
 import { Router, type RequestHandler } from 'express';
 import type { Knex } from 'knex';
 import { z } from 'zod';
@@ -20,6 +21,9 @@ const saved = z.strictObject({
   name: z.string().trim().min(1).max(200),
   text: z.string().min(1).max(20000),
 });
+/** The bytes Word would save: a real .docx for a Word name, one paragraph a line; the words as they are otherwise. */
+const asWordWould = (name: string, text: string): Buffer =>
+  name.toLowerCase().endsWith('.docx') ? makeDocx(text.split('\n')) : Buffer.from(text);
 const edited = z.strictObject({ documentId: input.id(), text: z.string().min(1).max(20000) });
 
 export function benchVaultRouter(parts: { db: Knex; vault: Vaults; clock: Clock }): Router {
@@ -44,7 +48,7 @@ export function benchVaultRouter(parts: { db: Knex; vault: Vaults; clock: Clock 
         .of({ orgId: user.orgId, campusId: user.campusId })
         .put(
           { room: 'inbox', folder: '', name: safeName(name, 200) },
-          Buffer.from(text),
+          asWordWould(name, text),
           parts.clock.now(),
         );
       return { itemId: file.itemId, name: file.name };
@@ -61,13 +65,13 @@ export function benchVaultRouter(parts: { db: Knex; vault: Vaults; clock: Clock 
           .table('documents')
           .where({ id: documentId, room: 'working' })
           .whereNull('removed_at')
-          .first<{ vault_item_id: string } | undefined>('vault_item_id'),
+          .first<{ vault_item_id: string; ext: string } | undefined>('vault_item_id', 'ext'),
       );
       if (paper === undefined)
         throw new Refusal(404, 'NOT_FOUND', 'There is no such working paper.');
       const file = await parts.vault
         .of({ orgId: user.orgId, campusId: user.campusId })
-        .save(paper.vault_item_id, Buffer.from(text), parts.clock.now());
+        .save(paper.vault_item_id, asWordWould(`x.${paper.ext}`, text), parts.clock.now());
       return { itemId: file.itemId, size: file.size };
     }),
   );

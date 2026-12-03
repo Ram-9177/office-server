@@ -131,6 +131,7 @@ const staffWork = [
   'office.register.view',
   'office.register.add',
   'office.submission.record',
+  'office.search.use',
 ];
 
 /**
@@ -171,6 +172,7 @@ export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
     'office.register.add': 'Write a line in a register, and strike a line you wrote yourself',
     'office.register.strike': 'Strike any line of a register',
     'office.submission.record': 'Record where a final went',
+    'office.search.use': 'Search the papers and the registers open to you',
   },
   roles: {
     staff: { label: 'Office staff', permissions: staffWork },
@@ -211,6 +213,7 @@ export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
         'office.document.view',
         'office.confidential.open',
         'office.register.view',
+        'office.search.use',
       ],
     },
     // A trust, not a post: it opens the Confidential room wherever the person's other roles reach.

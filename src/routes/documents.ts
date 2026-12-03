@@ -25,6 +25,7 @@ import { typeOf } from '../services/kinds';
 import { findMatter, matters, refuseIfClosed, type MatterRow } from '../services/matters';
 import { pageOf } from '../services/reach';
 import { holdersOf, showEntry, wentOf } from '../services/registers';
+import { documentTexts, showText, type TextRow } from '../services/texts';
 import { currentOf, revisions, showRevision, type RevisionRow } from '../services/revisions';
 import { VaultError } from '../vault';
 
@@ -114,6 +115,9 @@ export const DOCUMENT_ROUTES: RouteDefinition[] = [
         );
       const current = currentOf(stamped);
       const went = await wentOf(tx, paper.id);
+      const words = await documentTexts(tx)
+        .where('document_id', paper.id)
+        .first<TextRow | undefined>();
 
       return {
         status: 200,
@@ -130,6 +134,8 @@ export const DOCUMENT_ROUTES: RouteDefinition[] = [
           })),
           // Who holds which final. `behind` marks a receiver who still holds an old one.
           holders: holdersOf(went, stamped, current),
+          // Whether the words inside the file are searched, in words a person reads.
+          text: showText(words),
           versions: saved.map(showVersion),
         },
       };
