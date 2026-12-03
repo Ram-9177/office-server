@@ -28,8 +28,8 @@ decisions every step shares. Each batch gets its own file here when it is built.
 | 2 | The vault and its stand-in; the Inbox; fingerprints; filing into a room and a Matter | built |
 | 3 | Working drafts and versions; Mark Final; revisions; withdraw; the file card | built |
 | 4 | Registers (inward, outward) and where each final went | built |
-| 5 | Search: text from Word, Excel and text files; one prompt over papers and registers | next |
-| 6 | The office's own sign-in: logins, passwords, sessions; people and roles screens | |
+| 5 | Search: text from Word, Excel and text files; one prompt over papers and registers | built |
+| 6 | The office's own sign-in: logins, passwords, sessions; people and roles screens | next |
 | 7 | Paper: print any version with a code, scan back onto that version | needs a yes: PDF and QR tools |
 | 8 | Who changed what: sessions, paragraph-level changes, compare two versions | |
 | 9 | Mail: many mailboxes, each connected by its owner; hide a mail; search with papers | needs real mailboxes to prove |
@@ -74,9 +74,10 @@ Roles: `staff` (S), `records_owner` (R), `admin` (A), `chairman` (C). Two trusts
 | `office.register.add` | Write a line in a register; strike a line you wrote yourself | S R | 4 |
 | `office.register.strike` | Strike any line of a register | R | 4 |
 | `office.submission.record` | Record where a final went | S R | 4 |
+| `office.search.use` | Search the papers and the registers open to you | S R C | 5 |
 | `office.setting.view` / `.change` | See and change the office's settings | A (R sees) | with the first setting |
 
-Still to come with their batches: search, print, scans, changes, research checks, mail, mailboxes,
+Still to come with their batches: print, scans, changes, research checks, mail, mailboxes,
 connections for AI tools, people and logins.
 
 ## 4. Decisions every step shares

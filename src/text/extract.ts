@@ -84,15 +84,26 @@ function fromWord(bytes: Buffer): string {
 }
 
 function fromExcel(bytes: Buffer): string {
-  const parts = readZip(bytes, (name) => name === EXCEL_STRINGS || name === EXCEL_BOOK);
+  const parts = readZip(
+    bytes,
+    (name) =>
+      name === EXCEL_STRINGS || name === EXCEL_BOOK || /^xl\/worksheets\/[^/]+\.xml$/.test(name),
+  );
   const book = parts.get(EXCEL_BOOK);
   if (book === undefined) throw new ZipError('This is not an Excel file.');
   const sheets = [...book.toString('utf8').matchAll(/<sheet\s[^>]*\bname="([^"]*)"/g)]
     .map((found) => decode(found[1] ?? ''))
     .join('\n');
+  // Words are kept once, in a shared list (each one cell's words: one line each)...
   const strings = parts.get(EXCEL_STRINGS);
-  // Each shared string is one cell's words: one line each.
-  return `${sheets}\n${strings === undefined ? '' : wordsOf(strings.toString('utf8'), 't', 'si')}`;
+  const shared = strings === undefined ? '' : wordsOf(strings.toString('utf8'), 't', 'si');
+  // ...or, by some programs, inside the cell itself. Numbers are not read: only words are searched.
+  const inline = [...parts.keys()]
+    .filter((name) => name.startsWith('xl/worksheets/'))
+    .sort(byNumber)
+    .map((name) => wordsOf((parts.get(name) ?? Buffer.alloc(0)).toString('utf8'), 't', 'is'))
+    .join('\n');
+  return `${sheets}\n${shared}\n${inline}`;
 }
 
 function fromPowerPoint(bytes: Buffer): string {

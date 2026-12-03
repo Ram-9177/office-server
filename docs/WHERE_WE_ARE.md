@@ -4,35 +4,37 @@ Read this at the start of every sitting. **Keep it true:** change it at the end 
 
 ## 1. In one minute
 
-- **Batches 0 to 4 are built and tested** (3 December 2026, in a cloud session), in both repositories.
+- **Batches 0 to 5 are built and tested** (3 December 2026, in a cloud session), in both repositories.
   Batch 0 is Kitchen's foundation, copied and renamed. Batch 1: Businesses and Matters, a Business limited
   to named people, roles, history. Batch 2: the vault and its stand-in, the Inbox, fingerprints, filing.
   Batch 3: working versions, Mark Final (revision and correction), withdraw, the file card, and the clean
   copy for outside, whose name shows no revision (law 7). Batch 4: the inward and outward registers,
-  where each final went, and who still holds an old one (`build-plan/B04_Registers.md`).
+  where each final went, and who still holds an old one (`build-plan/B04_Registers.md`). Batch 5: search
+  over titles, tags, the words inside Word, Excel, PowerPoint and text files, and the registers
+  (`build-plan/B05_Search.md`).
 - **The Microsoft side is not built.** The vault is a stand-in: a folder on this machine. `VAULT=microsoft`
   refuses to start. The real one is batch 10, after Sri's Microsoft setup. Nothing has run against a real
   Microsoft account or a real mailbox.
 - **Mail is many mailboxes** (Sri, 3 December): each owner connects their own (Microsoft 365, Gmail or
   IMAP), each with its own rule. Word, Excel and PDF stay in the one shared account. It is batch 9.
 - **Nothing is on GitHub.** The repositories do not exist there yet. Sri creates them, then the push.
-- **Next is batch 5:** search. Sri said yes on 3 December to the tools for PDF text, OCR, QR and cleaning
+- **Next is batch 6:** the office's own sign-in. Sri said yes on 3 December to the tools for PDF text, OCR, QR and cleaning
   the inside of Word files; each is still named in its batch's pull request.
 
 | | `office-server` | `office-ui` |
 |---|---|---|
-| Tests (Node 22) | 631 in 48 files, all green | 182 in 9 files, all green |
-| Database | 9 migrations, 21 tables, all in `office` | — |
-| The code broken on purpose | batches 1 to 3: every break caught, after 4 new tests; batch 4: 16, all caught | batch 4: 12, all caught; batches 1 to 3 not done |
+| Tests (Node 22) | 661 in 51 files, all green | 207 in 10 files, all green |
+| Database | 10 migrations, 22 tables, all in `office` | — |
+| The code broken on purpose | batches 1 to 3: every break caught, after 4 new tests; batch 4: 16, all caught; batch 5: 17, one left as changing nothing real | batch 4: 12 and batch 5: 9, all caught; batches 1 to 3 not done |
 | In a real browser | — | walked as five people, end to end, at 390 and 1440 wide; pictures kept outside the repository |
-| Load, 1,000 made-up people | batch 4 only, on an almost empty register: 322 / 515 ms (median / 95th) | — |
+| Load, 1,000 made-up people | on almost no data: the register 322 / 515 ms, search 422 / 723 ms (median / 95th) | — |
 
 ## 2. What is in each repository
 
 Branches, `office-server`: `main` = `development` (the README only) → `feat/batch-0` → `feat/batch-1` →
-`feat/batch-2` → `feat/batch-3` → **`feat/batch-4`**.
+`feat/batch-2` → `feat/batch-3` → `feat/batch-4` → **`feat/batch-5`**.
 Branches, `office-ui`: `main` = `development` (the README only) → `feat/batch-3` (the shell and the
-screens of batches 1 to 3, in one commit) → **`feat/batch-4`**.
+screens of batches 1 to 3, in one commit) → `feat/batch-4` → **`feat/batch-5`**.
 
 | Batch | What it built |
 |---|---|
@@ -41,6 +43,7 @@ screens of batches 1 to 3, in one commit) → **`feat/batch-4`**.
 | 2 | The vault behind one interface, with a stand-in; the Inbox (dropped files and files Word saved on the shared account); a fingerprint for every file, so the same file is never filed twice; filing into a room and a Matter with a title that holds no "final", "v3" or "(2)"; private arrivals |
 | 3 | Versions of a working paper (uploaded, or found after Word saved); Mark Final as Rev 1, Rev 2 (a revision) or Rev 1.1 (a correction, on someone's word); the stamped copy kept in Records under a stamped name; withdraw with a reason; "changed since the stamp"; the clean copy for outside; the file card |
 | 4 | The inward and outward registers, numbered per financial year (`IN/2026-27/0001`), never removed and struck with a reason; recording where a final went writes the outward line; the file card lists where each final went and flags whoever still holds an old one; a copy that has gone out cannot be withdrawn |
+| 5 | Our own careful zip reader; the words of Word, Excel, PowerPoint and text files read at filing, at each new version and at each look; one search over titles, tags, words and the registers, within the person's reach, with the place the words were found; the file card says whether its words are searched |
 
 ## Known limits (say them to Sri, do not hide them)
 
@@ -50,9 +53,11 @@ screens of batches 1 to 3, in one commit) → **`feat/batch-4`**.
 - The vault and the database are two stores. A stop between them can leave a file nobody points at. It is
   harmless and nothing sweeps it yet.
 - Signing in exists only as the dev page. The office's own sign-in is batch 6.
-- Not built: search, print and QR, who changed what, mail, the Microsoft vault
+- Search does not read PDFs, scans, or old .doc and .xls files yet: those are found by title and tags.
+  No file made by Microsoft Word itself has been tried; only files from python-docx, openpyxl and LibreOffice.
+- Not built: print and QR, who changed what, mail, the Microsoft vault
   and its sync tick, the one API for AI tools, OCR and the old files.
-- No security note and no load numbers yet for batches 1 to 3. Batch 4 has both (`security-notes/batch-4.md`).
+- No security note and no load numbers yet for batches 1 to 3. Batches 4 and 5 have both (`security-notes/`).
 
 ## 3. This machine
 
