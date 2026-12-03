@@ -200,14 +200,18 @@ export function showEntry(
 /** The lines that say where the stamped copies of a paper went, oldest first. Struck lines are left out. */
 export const wentOf = (tx: Knex.Transaction, documentId: string) =>
   registerEntries(tx)
-    .where({ document_id: documentId, direction: 'outward' })
-    .whereNotNull('revision_id')
-    .whereNull('struck_at')
+    .leftJoin('shadow_users', 'shadow_users.id', 'register_entries.entered_by')
+    .where({ 'register_entries.document_id': documentId, 'register_entries.direction': 'outward' })
+    .whereNotNull('register_entries.revision_id')
+    .whereNull('register_entries.struck_at')
     .orderBy([
-      { column: 'entry_date', order: 'asc' },
-      { column: 'seq', order: 'asc' },
+      { column: 'register_entries.entry_date', order: 'asc' },
+      { column: 'register_entries.seq', order: 'asc' },
     ])
-    .select<RegisterRow[]>('*');
+    .select<(RegisterRow & { entered_by_name: string | null })[]>(
+      'register_entries.*',
+      'shadow_users.display_name as entered_by_name',
+    );
 
 /**
  * Who holds which final (the plan: "the app flags anyone holding an old one"). For each receiver, the

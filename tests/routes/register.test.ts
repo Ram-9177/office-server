@@ -279,9 +279,9 @@ describe('where each final went', () => {
       documentId: letter,
     });
     const seen = await card(letter);
-    expect(seen.revisions[0]?.went.map((line) => [line.number, line.party])).toEqual([
-      ['OUT/2026-27/0002', 'The bank, loans desk'],
-    ]);
+    expect(
+      seen.revisions[0]?.went.map((line) => [line.number, line.party, line.enteredBy.name]),
+    ).toEqual([['OUT/2026-27/0002', 'The bank, loans desk', 'Babu']]);
     expect(seen.holders).toEqual([
       {
         receiver: 'The bank, loans desk',
