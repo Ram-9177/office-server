@@ -6,6 +6,7 @@ import { INBOX_ROUTES } from './inbox';
 import { MATTER_ROUTES } from './matters';
 import { me } from './me';
 import { ROLE_ROUTES } from './roles';
+import { WORKING_ROUTES } from './working';
 
 /**
  * Every route of the Office, each one a definition: its address, the one permission it asks for, whether
@@ -20,6 +21,7 @@ export const OFFICE_ROUTES: readonly RouteDefinition[] = [
   ...MATTER_ROUTES,
   ...INBOX_ROUTES,
   ...DOCUMENT_ROUTES,
+  ...WORKING_ROUTES,
   ...ROLE_ROUTES,
   ...HISTORY_ROUTES,
 ];

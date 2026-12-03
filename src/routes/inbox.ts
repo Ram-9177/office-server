@@ -30,6 +30,7 @@ import {
 import { DOC_TYPE_KEYS, typeOf } from '../services/kinds';
 import { findMatter, refuseIfClosed } from '../services/matters';
 import { pageOf } from '../services/reach';
+import { lookInWorking } from '../services/revisions';
 import { refuseStateMarks } from '../services/titles';
 import { VaultError } from '../vault';
 
@@ -197,15 +198,12 @@ export const INBOX_ROUTES: RouteDefinition[] = [
     async work({ tx, user, now, access, unchanged, vault }) {
       access.requireAt(officeAsAWhole(user.campusId));
       // Looking is not an act of the person on a paper: what it finds was done by whoever saved the file.
-      const seen = await lookInInbox(
-        tx,
-        vault,
-        { orgId: user.orgId, campusId: user.campusId },
-        now,
-        access,
-      );
+      const office = { orgId: user.orgId, campusId: user.campusId };
+      const seen = await lookInInbox(tx, vault, office, now, access);
+      // The same look reads the Working room: what Word saved there is the next version of its paper.
+      const worked = await lookInWorking(tx, vault, office, now);
       unchanged();
-      return { status: 200, body: seen };
+      return { status: 200, body: { ...seen, ...worked } };
     },
   }),
 

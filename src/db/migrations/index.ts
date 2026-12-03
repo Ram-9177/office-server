@@ -6,6 +6,7 @@ import * as doors from './20261125160000_doors';
 import * as rolesHistorySettings from './20261125150000_roles_history_settings';
 import * as businessesMatters from './20261203100000_businesses_matters';
 import * as inboxDocuments from './20261203110000_inbox_documents';
+import * as revisions from './20261203120000_revisions';
 
 export interface OfficeMigration {
   /** The file's name without `.ts`: a date, a time, then what it does. Knex records it and runs in this order. */
@@ -31,6 +32,7 @@ export const MIGRATIONS: readonly OfficeMigration[] = [
   { name: '20261125160000_doors', ...doors },
   { name: '20261203100000_businesses_matters', ...businessesMatters },
   { name: '20261203110000_inbox_documents', ...inboxDocuments },
+  { name: '20261203120000_revisions', ...revisions },
 ];
 
 /** How Knex is given the list above. */

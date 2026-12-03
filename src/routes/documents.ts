@@ -8,6 +8,7 @@ import {
   documents,
   FILING_ROOMS,
   findDocument,
+  folderOf,
   maySee,
   noSuchDocument,
   showDocument,
@@ -23,6 +24,7 @@ import {
 import { typeOf } from '../services/kinds';
 import { findMatter, matters, refuseIfClosed, type MatterRow } from '../services/matters';
 import { pageOf } from '../services/reach';
+import { currentOf, revisions, showRevision, type RevisionRow } from '../services/revisions';
 import { VaultError } from '../vault';
 
 /**
@@ -96,12 +98,30 @@ export const DOCUMENT_ROUTES: RouteDefinition[] = [
           'shadow_users.display_name as saved_by_name',
         );
 
+      const stamped = await revisions(tx)
+        .leftJoin('shadow_users', 'shadow_users.id', 'revisions.stamped_by')
+        .leftJoin('versions', 'versions.id', 'revisions.from_version_id')
+        .where('revisions.document_id', paper.id)
+        .orderBy([
+          { column: 'revisions.major', order: 'desc' },
+          { column: 'revisions.minor', order: 'desc' },
+        ])
+        .select<(RevisionRow & { stamped_by_name: string | null; from_version: number | null })[]>(
+          'revisions.*',
+          'shadow_users.display_name as stamped_by_name',
+          'versions.n as from_version',
+        );
+      const current = currentOf(stamped);
+
       return {
         status: 200,
         body: {
           ...showDocument(paper),
           business: { id: business.id, code: business.code, name: business.name },
           matter: { id: matter?.id ?? paper.matter_id, title: matter?.title ?? null },
+          // True when the working file has moved on since the current final: the next stamp is due.
+          changedSinceStamp: current !== undefined && current.fingerprint !== paper.fingerprint,
+          revisions: stamped.map((each) => showRevision(each, current)),
           versions: saved.map(showVersion),
         },
       };
@@ -189,14 +209,14 @@ export const DOCUMENT_ROUTES: RouteDefinition[] = [
         unchanged();
         return { status: 200, body: showDocument(paper) };
       }
-      if (paper.status === 'final' || paper.current_revision !== null) {
-        if (room !== paper.room) {
-          throw new Refusal(
-            409,
-            'HAS_STAMPS',
-            'This paper has stamped copies, so it stays in its room. It can be moved to another Matter.',
-          );
-        }
+      const stamps = await revisions(tx).where('document_id', paper.id).select<RevisionRow[]>('*');
+      if (stamps.length > 0 && (room !== paper.room || business.id !== from.id)) {
+        // A stamped copy carries the Business's short code in its name, and stays where it was frozen.
+        throw new Refusal(
+          409,
+          'HAS_STAMPS',
+          'This paper has stamped copies, so it stays in its room and its Business. It can be moved to another Matter of the same Business.',
+        );
       }
       refuseIfClosed(business);
       if (matter.state !== 'open') {
@@ -236,6 +256,13 @@ export const DOCUMENT_ROUTES: RouteDefinition[] = [
         })
         .returning<DocumentRow[]>('*');
       if (refiled === undefined) throw noSuchDocument();
+      // Its stamped copies follow it to the new Matter's folder in Records.
+      for (const each of stamps) {
+        await vault.rename(each.vault_item_id, {
+          folder: folderOf(business, matter),
+          name: each.file_name,
+        });
+      }
       await record({
         place,
         recordType: 'document',

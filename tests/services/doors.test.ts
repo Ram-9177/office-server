@@ -85,7 +85,7 @@ describe('a message that comes in', () => {
     const wrong = {
       ...SAMPLES.wrong,
       reference: 'ping-wrong',
-      body: { nte: 'room 214, phone 98480' },
+      body: { nte: 'room Zebra, phone Quokka' },
     };
 
     expect(await take(wrong)).toEqual({
@@ -97,7 +97,8 @@ describe('a message that comes in', () => {
     expect(await answersTo('ping-wrong')).toHaveLength(0);
     const [log] = await logged('ping-wrong');
     expect(log).toMatchObject({ neighbour: 'bench', type: 'ping', outcome: 'refused' });
-    expect(JSON.stringify(log)).not.toMatch(/214|98480/);
+    // Words that can be in no id and no time, so that only a leaked value can match.
+    expect(JSON.stringify(log)).not.toMatch(/Zebra|Quokka/);
   });
 
   it('no door for it, no reference, or not a message at all: refused and logged, never guessed', async () => {

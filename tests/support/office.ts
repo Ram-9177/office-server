@@ -46,6 +46,14 @@ export function office(db: Knex, parts: Parameters<typeof realApp>[1] = {}) {
             .set('Content-Type', 'application/octet-stream')
             .send(typeof bytes === 'string' ? Buffer.from(bytes) : bytes),
         ),
+      /** Sends a file's bytes, as they are, to an address that takes a file. */
+      upload: (address: string, bytes: Buffer | string) =>
+        signed(
+          request(app)
+            .post(address)
+            .set('Content-Type', 'application/octet-stream')
+            .send(typeof bytes === 'string' ? Buffer.from(bytes) : bytes),
+        ),
       /** Fetches a file: the answer's body is its bytes. */
       fetch: (address: string) =>
         signed(request(app).get(address))

@@ -301,6 +301,18 @@ export async function papersFollow(
   for (const paper of moving) {
     await vault.rename(paper.vault_item_id, { folder, name: fileNameOf(paper.title, paper.ext) });
   }
+  // The stamped copies of those papers follow too, inside the Records room, each under its own name.
+  const stamped = await tx
+    .withSchema('office')
+    .table('revisions')
+    .whereIn(
+      'document_id',
+      moving.map((paper) => paper.id),
+    )
+    .select<{ vault_item_id: string; file_name: string }[]>('vault_item_id', 'file_name');
+  for (const each of stamped) {
+    await vault.rename(each.vault_item_id, { folder, name: each.file_name });
+  }
   if (from.id !== into.id && moving.length > 0) {
     await documents(tx)
       .whereIn(

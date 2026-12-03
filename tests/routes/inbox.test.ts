@@ -524,7 +524,7 @@ describe('files saved straight into the shared Microsoft account', () => {
       SAVED,
     );
 
-    expect(await look()).toEqual({ arrived: 1, changed: 0, left: 0 });
+    expect(await look()).toMatchObject({ arrived: 1, changed: 0, left: 0 });
     const row = ((await as(PERSON.babu).get('/inbox')).body as { rows: Arrival[] }).rows.find(
       (each) => each.name === 'Loan request letter to bank.docx',
     );
@@ -535,11 +535,11 @@ describe('files saved straight into the shared Microsoft account', () => {
       suggested: { title: 'Loan request letter to bank' },
     });
     // Looking again takes nothing twice.
-    expect(await look()).toEqual({ arrived: 0, changed: 0, left: 0 });
+    expect(await look()).toMatchObject({ arrived: 0, changed: 0, left: 0 });
 
     // Saved again in Word before anyone filed it: the same line, with what the file is now.
     await vault().save(saved.itemId, Buffer.from('Dear Manager, we request'), NOW);
-    expect(await look()).toEqual({ arrived: 0, changed: 1, left: 0 });
+    expect(await look()).toMatchObject({ arrived: 0, changed: 1, left: 0 });
 
     const filed = await as(PERSON.babu).post(
       `/inbox/${row?.id}/file`,
@@ -576,7 +576,7 @@ describe('files saved straight into the shared Microsoft account', () => {
     expect(await look()).toMatchObject({ arrived: 2 });
 
     await vault().remove(gone.itemId);
-    expect(await look()).toEqual({ arrived: 0, changed: 0, left: 1 });
+    expect(await look()).toMatchObject({ arrived: 0, changed: 0, left: 1 });
     expect(await waiting()).not.toContain('scratch.txt');
 
     const twin = ((await as(PERSON.babu).get('/inbox')).body as { rows: Arrival[] }).rows.find(
@@ -603,7 +603,7 @@ describe('files saved straight into the shared Microsoft account', () => {
       SAVED,
     );
 
-    expect(await look()).toEqual({ arrived: 1, changed: 0, left: 0 });
+    expect(await look()).toMatchObject({ arrived: 1, changed: 0, left: 0 });
     expect((await waiting()).filter((name) => name.startsWith('agenda'))).toHaveLength(1);
   });
 

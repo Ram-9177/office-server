@@ -82,6 +82,8 @@ describe('where things live', () => {
         'documents',
         'versions',
         'sync_state',
+        'revisions',
+        'outward_copies',
       ].sort(),
     );
   });

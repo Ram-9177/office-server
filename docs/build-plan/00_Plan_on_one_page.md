@@ -26,8 +26,8 @@ decisions every step shares. Each batch gets its own file here when it is built.
 | 0 | Foundation: repos, database, passes, row-level security, permissions, history, settings, bench | built |
 | 1 | Businesses and Matters; who is named for a limited Business | built |
 | 2 | The vault and its stand-in; the Inbox; fingerprints; filing into a room and a Matter | built |
-| 3 | Working drafts and versions; Mark Final; revisions; withdraw; the file card | next |
-| 4 | Registers (inward, outward) and where each final went | |
+| 3 | Working drafts and versions; Mark Final; revisions; withdraw; the file card | built |
+| 4 | Registers (inward, outward) and where each final went | next |
 | 5 | Search: text from Word, Excel and text files; one prompt over papers and registers | |
 | 6 | The office's own sign-in: logins, passwords, sessions; people and roles screens | |
 | 7 | Paper: print any version with a code, scan back onto that version | needs a yes: PDF and QR tools |

@@ -123,6 +123,11 @@ const staffWork = [
   'office.inbox.add',
   'office.inbox.file',
   'office.document.view',
+  'office.document.edit',
+  'office.document.stamp',
+  'office.draft.delete',
+  'office.revision.withdraw',
+  'office.copy.make',
 ];
 
 /**
@@ -152,6 +157,13 @@ export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
     'office.document.view': 'See and open the papers of the Businesses open to you',
     'office.document.refile': 'Move a paper to another Matter or another room',
     'office.confidential.open': 'Open the Confidential room',
+    'office.document.edit': 'Save a new version of a working paper, and change the tags of a paper',
+    'office.document.stamp': 'Mark a working paper Final: a new revision or a small correction',
+    'office.draft.delete': 'Delete your own draft',
+    'office.draft.deleteany': "Delete anybody's draft",
+    'office.revision.withdraw': 'Withdraw a stamped copy you stamped yourself',
+    'office.revision.withdrawany': 'Withdraw any stamped copy',
+    'office.copy.make': 'Make a clean copy of the current final, for outside the office',
   },
   roles: {
     staff: { label: 'Office staff', permissions: staffWork },
@@ -164,6 +176,8 @@ export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
         'office.role.view',
         'office.history.view',
         'office.document.refile',
+        'office.draft.deleteany',
+        'office.revision.withdrawany',
       ],
     },
     // The admin runs the system and does not read the papers: no document permission is ever added here.
