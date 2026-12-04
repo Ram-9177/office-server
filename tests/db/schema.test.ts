@@ -98,6 +98,7 @@ describe('where things live', () => {
         'ai_apps',
         'ai_connections',
         'ai_calls',
+        'ai_cache',
       ].sort(),
     );
   });

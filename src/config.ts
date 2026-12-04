@@ -24,6 +24,10 @@ export const SERVER_ENV_NAMES = [
   'MS_DRIVE_ID',
   'MS_GRAPH_BASE_URL',
   'MS_AUTH_BASE_URL',
+  'AI_PROVIDER',
+  'AI_API_KEY',
+  'AI_MODEL',
+  'AI_BASE_URL',
 ] as const;
 /** The names only the `db:` commands and the tests read. The server never sees them. */
 export const TOOL_ENV_NAMES = [
@@ -98,6 +102,13 @@ export interface MicrosoftVaultSettings {
   authBaseUrl: string;
 }
 
+export interface AiSettings {
+  provider: 'standin' | 'openai' | 'gemini';
+  apiKey?: Secret;
+  model: string;
+  baseUrl?: string;
+}
+
 export interface Config {
   nodeEnv: NodeEnv;
   port: number;
@@ -105,6 +116,7 @@ export interface Config {
   auth: AuthSettings;
   vault: VaultSettings;
   microsoft?: MicrosoftVaultSettings;
+  ai: AiSettings;
   signIn?: SignInSettings;
 }
 
@@ -286,6 +298,32 @@ function readMicrosoft(reader: Reader): MicrosoftVaultSettings | undefined {
   };
 }
 
+const aiProviderSchema = z.enum(['standin', 'openai', 'gemini']);
+
+function readAi(reader: Reader): AiSettings {
+  const provider = reader.optional(
+    'AI_PROVIDER',
+    aiProviderSchema,
+    'standin',
+    'standin, openai or gemini',
+  );
+  const rawKey = reader.read('AI_API_KEY');
+  const model = reader.optional('AI_MODEL', pathSchema, 'gpt-4o-mini', 'a valid model name');
+  const baseUrl = reader.read('AI_BASE_URL');
+  if (baseUrl !== undefined && !urlSchema.safeParse(baseUrl).success) {
+    reader.problems.push('AI_BASE_URL must be a full URL.');
+  }
+  if (provider !== 'standin' && rawKey === undefined) {
+    reader.problems.push('AI_API_KEY is missing when AI_PROVIDER is not standin.');
+  }
+  return {
+    provider,
+    ...(rawKey === undefined ? {} : { apiKey: new Secret(rawKey) }),
+    model,
+    ...(baseUrl === undefined ? {} : { baseUrl }),
+  };
+}
+
 /** The sign-in's settings: all of them, or none. Its key, when named, must sit beside the public key's pair. */
 function readSignIn(reader: Reader): SignInSettings | undefined {
   const privateKeyPath = reader.read('SIGNIN_PRIVATE_KEY_PATH');
@@ -351,6 +389,7 @@ export function loadConfig(env: Env): Config {
     );
   }
   const microsoft = readMicrosoft(reader);
+  const ai = readAi(reader);
   const signIn = readSignIn(reader);
   reader.done();
   return {
@@ -360,6 +399,7 @@ export function loadConfig(env: Env): Config {
     auth,
     vault: kind === 'standin' ? { kind, dir } : { kind },
     ...(microsoft === undefined ? {} : { microsoft }),
+    ai,
     ...(signIn === undefined ? {} : { signIn }),
   };
 }

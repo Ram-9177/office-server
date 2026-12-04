@@ -184,8 +184,8 @@ export async function runMcpTool(
       .withSchema('office')
       .table('document_texts')
       .where('document_id', doc.id)
-      .first<{ words: string } | undefined>();
-    let fullText = textRow?.words ?? '';
+      .first<{ body: string } | undefined>();
+    let fullText = textRow?.body ?? '';
     if (fullText === '') {
       const raw = await vault.read(doc.vault_item_id);
       fullText =
