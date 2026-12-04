@@ -95,6 +95,9 @@ describe('where things live', () => {
         'mailboxes',
         'mail_messages',
         'mail_notices',
+        'ai_apps',
+        'ai_connections',
+        'ai_calls',
       ].sort(),
     );
   });

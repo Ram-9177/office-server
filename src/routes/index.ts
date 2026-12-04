@@ -7,6 +7,7 @@ import { INBOX_ROUTES } from './inbox';
 import { lists } from './lists';
 import { LOGIN_ROUTES } from './logins';
 import { MAIL_ROUTES } from './mail';
+import { MCP_ROUTES } from './mcp';
 import { MATTER_ROUTES } from './matters';
 import { me } from './me';
 import { PRINT_ROUTES } from './prints';
@@ -35,6 +36,7 @@ export const OFFICE_ROUTES: readonly RouteDefinition[] = [
   ...PRINT_ROUTES,
   ...REGISTER_ROUTES,
   ...MAIL_ROUTES,
+  ...MCP_ROUTES,
   ...SEARCH_ROUTES,
   ...SYNC_ROUTES,
   ...ROLE_ROUTES,

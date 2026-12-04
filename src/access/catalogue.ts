@@ -137,6 +137,9 @@ const staffWork = [
   'office.mail.connect',
   'office.mail.view',
   'office.mail.hide',
+  'office.ai.view',
+  'office.ai.connect',
+  'office.research.check',
 ];
 
 /**
@@ -184,6 +187,10 @@ export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
     'office.mail.view': 'Search and read accessible office mail',
     'office.mail.hide': 'Hide a mail from shared office search',
     'office.mail.chairman': 'Read mail from the Chairman mailbox',
+    'office.ai.view': 'See allowed AI tools and connections',
+    'office.ai.connect': 'Connect an allowed AI tool and call read/file MCP tools',
+    'office.ai.manage': 'Allow or block external AI apps and switch off connections',
+    'office.research.check': 'Mark AI-saved Library research notes as checked',
     'office.login.manage': 'Give a login, reset it, unlock it or switch it off',
   },
   roles: {
@@ -212,6 +219,8 @@ export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
         'office.role.view',
         'office.role.give',
         'office.history.view',
+        'office.ai.view',
+        'office.ai.manage',
         'office.login.manage',
       ],
     },
@@ -231,6 +240,8 @@ export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
         'office.mail.view',
         'office.mail.hide',
         'office.mail.chairman',
+        'office.ai.view',
+        'office.ai.connect',
       ],
     },
     // A trust, not a post: it opens the Confidential room wherever the person's other roles reach.

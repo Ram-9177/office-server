@@ -211,6 +211,9 @@ describe('every table is protected', () => {
 
     // A new table is added to this list by name, and the loop below then checks that it is protected.
     expect(tables.map((table) => table.name)).toEqual([
+      'ai_apps',
+      'ai_calls',
+      'ai_connections',
       'arrivals',
       'businesses',
       'document_texts',
@@ -270,7 +273,7 @@ describe('every table is protected', () => {
         permissive: 'PERMISSIVE',
       });
     }
-    expect(policies).toHaveLength(29);
+    expect(policies).toHaveLength(32);
   });
 
   it("Knex's own two tables hold no office data, and the API login cannot read them at all", async () => {
