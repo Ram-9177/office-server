@@ -2,6 +2,7 @@ import { createPrivateKey, type KeyObject } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Vaults } from './vault';
+import { microsoftGraphVaults } from './vault/graph';
 import { standinVaults } from './vault/standin';
 import dotenv from 'dotenv';
 import { buildApp, type AppParts } from './app';
@@ -12,14 +13,17 @@ import { CAMPUS, ORG } from './db/seeds/people-and-structure';
 import { devPartsFor } from './dev/routes';
 import type { SignInParts } from './signin/routes';
 
-/** The vault this server runs with. Microsoft's is its own batch of the build plan: until then it refuses to start. */
+/** The vault this server runs with: stand-in folder on a laptop, or Microsoft Graph SharePoint library in production. */
 function vaultFor(config: Config): Vaults {
   if (config.vault.kind === 'standin') {
     return standinVaults(path.resolve(process.cwd(), config.vault.dir));
   }
-  throw new ConfigError([
-    'VAULT is microsoft, and the Microsoft vault is not built yet (batch 10 of the build plan).',
-  ]);
+  if (config.microsoft === undefined) {
+    throw new ConfigError([
+      'VAULT is microsoft, so set MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET, and MS_DRIVE_ID in .env.',
+    ]);
+  }
+  return microsoftGraphVaults(config.microsoft);
 }
 
 /** The sign-in's parts, or nothing when it is off. */

@@ -4,7 +4,7 @@ Read this at the start of every sitting. **Keep it true:** change it at the end 
 
 ## 1. In one minute
 
-- **Batches 0 to 9 are built and tested** (batches 0–6 on 3 Dec 2026; batches 7–9 on 4 Dec 2026), in both repositories.
+- **Batches 0 to 10 are built and tested** (batches 0–6 on 3 Dec 2026; batches 7–10 on 4 Dec 2026), in both repositories.
   Batch 0 is Kitchen's foundation, copied and renamed. Batch 1: Businesses and Matters, a Business limited
   to named people, roles, history. Batch 2: the vault and its stand-in, the Inbox, fingerprints, filing.
   Batch 3: working versions, Mark Final (revision and correction), withdraw, the file card, and the clean
@@ -18,25 +18,28 @@ Read this at the start of every sitting. **Keep it true:** change it at the end 
   changed what — editing sessions, Word tracked changes (`<w:ins>`/`<w:del>`), and comparing any two
   versions at paragraph level (`build-plan/B08_Changes.md`). Batch 9: mail — many mailboxes, skipping
   `Personal` folders and pre-start-date/newsletters, owner hide, deduplication, outward register auto-fill,
-  and working-draft-sent-outside notices (`build-plan/B09_Mail.md`).
-- **The Microsoft side is not wired live yet.** The vault is a stand-in: a folder on this machine. `VAULT=microsoft`
-  refuses to start. The Graph client is batch 10. Nothing has run against a real Microsoft account or live mailbox.
-- **Next is batch 10:** Microsoft Graph vault (`src/vault/graph.ts`) and sync tick.
+  and working-draft-sent-outside notices (`build-plan/B09_Mail.md`). Batch 10: Microsoft Graph
+  Drive vault (`src/vault/graph.ts`) with OAuth2 token caching, upload sessions, delta recovery,
+  and sync tick endpoints (`build-plan/B10_Graph_and_sync.md`).
+- **Stand-in stays on laptops; Microsoft 365 is ready in code.** `VAULT=microsoft` now wires `microsoftGraphVaults`
+  when `MS_TENANT_ID`, `MS_CLIENT_ID`, `MS_CLIENT_SECRET`, and `MS_DRIVE_ID` are set in `.env`; verified locally against
+  an in-memory HTTP Graph stand-in, not yet against Sri's live tenant.
+- **Next is batch 11:** one door for AI tools (MCP) & Library research checks.
 
 | | `office-server` | `office-ui` |
 |---|---|---|
-| Tests (Node 20) | 710 in 58 files, all green | 275 in 14 files, all green |
+| Tests (Node 20) | 715 in 60 files, all green | 279 in 15 files, all green |
 | Database | 14 migrations, 30 tables, all in `office` | — |
-| The code broken on purpose | batches 1 to 7 all caught; batch 9: 8/8 caught | batch 4–7 all caught; batch 9: 4/4 caught |
+| The code broken on purpose | batches 1 to 7 all caught; batch 9: 8/8, batch 10: 6/6 caught | batch 4–7 all caught; batch 9: 4/4, batch 10: 2/2 caught |
 | In a real browser | — | batch 7 walked at 390 and 1440 wide as Babu, Dr Iyer, Anand and Ms Farah |
 | Load, 1,000 made-up people | on almost no data: the register 322 / 515 ms, search 422 / 723 ms (median / 95th) | — |
 
 ## 2. What is in each repository
 
 Branches, `office-server`: `main` = `development` (the README only) → `feat/batch-0` → `feat/batch-1` →
-`feat/batch-2` → `feat/batch-3` → `feat/batch-4` → `feat/batch-5` → `feat/batch-6` → `feat/batch-7` → `feat/batch-8` → **`feat/batch-9`**.
+`feat/batch-2` → `feat/batch-3` → `feat/batch-4` → `feat/batch-5` → `feat/batch-6` → `feat/batch-7` → `feat/batch-8` → `feat/batch-9` → **`feat/batch-10`**.
 Branches, `office-ui`: `main` = `development` (the README only) → `feat/batch-3` (the shell and the
-screens of batches 1 to 3, in one commit) → `feat/batch-4` → `feat/batch-5` → `feat/batch-6` → `feat/batch-7` → `feat/batch-8` → **`feat/batch-9`**.
+screens of batches 1 to 3, in one commit) → `feat/batch-4` → `feat/batch-5` → `feat/batch-6` → `feat/batch-7` → `feat/batch-8` → `feat/batch-9` → **`feat/batch-10`**.
 
 | Batch | What it built |
 |---|---|
@@ -50,6 +53,7 @@ screens of batches 1 to 3, in one commit) → `feat/batch-4` → `feat/batch-5` 
 | 7 | Paper: print any stamped copy as a clean PDF with an opaque QR code on every page; scan back through the Inbox onto that exact stamped copy; authenticator QR image |
 | 8 | Who changed what: editing sessions, Word tracked changes, and paragraph-level comparison of any two versions |
 | 9 | Mail: multi-mailbox connection, Personal folder exclusion, start-date/newsletter filter, dedup, owner hide, filing into Matters, outward register auto-fill & draft-sent-outside notices |
+| 10 | Microsoft Graph Drive vault (`src/vault/graph.ts`, upload sessions, copy monitor, delta recovery) & sync tick (`GET /sync/status`, `POST /sync/tick`) |
 
 ## Known limits (say them to Sri, do not hide them)
 

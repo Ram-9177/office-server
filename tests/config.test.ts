@@ -356,6 +356,18 @@ describe('config: where the files live', () => {
     expect(messageOf(() => loadConfig({ ...laptop, VAULT: 'dropbox' }))).toContain(
       'VAULT must be standin or microsoft.',
     );
+    const withMs = loadConfig({
+      ...production,
+      MS_TENANT_ID: 'tenant-id',
+      MS_CLIENT_ID: 'client-id',
+      MS_CLIENT_SECRET: 'client-secret',
+      MS_DRIVE_ID: 'drive-id',
+    });
+    expect(withMs.microsoft?.driveId).toBe('drive-id');
+    expect(withMs.microsoft?.clientSecret.reveal()).toBe('client-secret');
+    expect(messageOf(() => loadConfig({ ...production, MS_TENANT_ID: 'tenant-only' }))).toContain(
+      'MS_CLIENT_ID is missing.',
+    );
   });
 });
 

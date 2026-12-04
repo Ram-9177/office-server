@@ -17,6 +17,13 @@ export const SERVER_ENV_NAMES = [
   'OFFICE_ORG_ID',
   'OFFICE_CAMPUS_ID',
   'SIGNIN_PASS_MINUTES',
+  'MS_TENANT_ID',
+  'MS_CLIENT_ID',
+  'MS_CLIENT_SECRET',
+  'MS_SITE_ID',
+  'MS_DRIVE_ID',
+  'MS_GRAPH_BASE_URL',
+  'MS_AUTH_BASE_URL',
 ] as const;
 /** The names only the `db:` commands and the tests read. The server never sees them. */
 export const TOOL_ENV_NAMES = [
@@ -81,12 +88,23 @@ export interface SignInSettings {
   passMinutes: number;
 }
 
+export interface MicrosoftVaultSettings {
+  tenantId: string;
+  clientId: string;
+  clientSecret: Secret;
+  siteId?: string;
+  driveId: string;
+  graphBaseUrl: string;
+  authBaseUrl: string;
+}
+
 export interface Config {
   nodeEnv: NodeEnv;
   port: number;
   db: DbSettings;
   auth: AuthSettings;
   vault: VaultSettings;
+  microsoft?: MicrosoftVaultSettings;
   signIn?: SignInSettings;
 }
 
@@ -225,6 +243,49 @@ const minutesSchema = z
   .transform(Number)
   .pipe(z.number().int().min(5).max(1440));
 
+const urlSchema = z.string().url();
+
+/** Reads Microsoft Graph credentials when any Microsoft setting is configured. */
+function readMicrosoft(reader: Reader): MicrosoftVaultSettings | undefined {
+  const tenantId = reader.read('MS_TENANT_ID');
+  const clientId = reader.read('MS_CLIENT_ID');
+  const clientSecret = reader.read('MS_CLIENT_SECRET');
+  const driveId = reader.read('MS_DRIVE_ID');
+  const siteId = reader.read('MS_SITE_ID');
+  const graphBaseUrl = reader.optional(
+    'MS_GRAPH_BASE_URL',
+    urlSchema,
+    'https://graph.microsoft.com/v1.0',
+    'a full URL',
+  );
+  const authBaseUrl = reader.optional(
+    'MS_AUTH_BASE_URL',
+    urlSchema,
+    'https://login.microsoftonline.com',
+    'a full URL',
+  );
+  const anySet =
+    tenantId !== undefined ||
+    clientId !== undefined ||
+    clientSecret !== undefined ||
+    driveId !== undefined ||
+    siteId !== undefined;
+  if (!anySet) return undefined;
+  if (tenantId === undefined) reader.problems.push('MS_TENANT_ID is missing.');
+  if (clientId === undefined) reader.problems.push('MS_CLIENT_ID is missing.');
+  if (clientSecret === undefined) reader.problems.push('MS_CLIENT_SECRET is missing.');
+  if (driveId === undefined) reader.problems.push('MS_DRIVE_ID is missing.');
+  return {
+    tenantId: tenantId ?? '',
+    clientId: clientId ?? '',
+    clientSecret: new Secret(clientSecret ?? ''),
+    driveId: driveId ?? '',
+    ...(siteId === undefined ? {} : { siteId }),
+    graphBaseUrl,
+    authBaseUrl,
+  };
+}
+
 /** The sign-in's settings: all of them, or none. Its key, when named, must sit beside the public key's pair. */
 function readSignIn(reader: Reader): SignInSettings | undefined {
   const privateKeyPath = reader.read('SIGNIN_PRIVATE_KEY_PATH');
@@ -289,6 +350,7 @@ export function loadConfig(env: Env): Config {
       'VAULT is standin. In production the files must live in the Microsoft 365 account: set VAULT to microsoft.',
     );
   }
+  const microsoft = readMicrosoft(reader);
   const signIn = readSignIn(reader);
   reader.done();
   return {
@@ -297,6 +359,7 @@ export function loadConfig(env: Env): Config {
     db,
     auth,
     vault: kind === 'standin' ? { kind, dir } : { kind },
+    ...(microsoft === undefined ? {} : { microsoft }),
     ...(signIn === undefined ? {} : { signIn }),
   };
 }
