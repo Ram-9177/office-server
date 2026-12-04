@@ -467,7 +467,7 @@ describe('writing across the line', () => {
           .withSchema('office')
           .table('test_notes')
           .select<{ note: string }[]>('note')
-          .orderBy('note'),
+          .orderByRaw('note collate "C"'),
       )
     ).map((row) => row.note);
 
@@ -568,7 +568,7 @@ describe('writing across the line', () => {
   it('in the end the table holds exactly what was allowed', async () => {
     const all = await rows<{ note: string }>(
       root,
-      'select note from office.test_notes order by note',
+      'select note from office.test_notes order by note collate "C"',
     );
 
     expect(all.map((row) => row.note)).toEqual([
