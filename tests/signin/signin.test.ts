@@ -248,8 +248,9 @@ describe('the authenticator app', () => {
   it('is set up by its owner with a code from the app, and is then asked for at every sign-in', async () => {
     const { pass } = await loginFor(PERSON.anand, 'anand');
     const started = await withPass(pass).post('/me/authenticator');
-    const { key, uri } = started.body as { key: string; uri: string };
+    const { key, uri, qrSvg } = started.body as { key: string; uri: string; qrSvg: string };
     expect(key).toMatch(/^[A-Z2-7]{32}$/);
+    expect(qrSvg).toContain('<svg');
     expect(uri).toBe(
       `otpauth://totp/Chairman's%20Office%3Aanand?secret=${key}&issuer=Chairman's%20Office&algorithm=SHA1&digits=6&period=30`,
     );

@@ -3,6 +3,7 @@ import type { Place } from '../access';
 import { Refusal } from '../http/errors';
 import { input, paged } from '../http/input';
 import { route, type RouteDefinition } from '../http/route';
+import { generateQrSvg } from '../paper/qr';
 import { officeAsAWhole } from '../services/businesses';
 import { pageOf } from '../services/reach';
 import { logins, plainLogin, showLogin, type LoginRow } from '../signin/logins';
@@ -326,6 +327,8 @@ export const LOGIN_ROUTES: RouteDefinition[] = [
         );
       }
       const key = newAuthenticatorKey();
+      const uri = authenticatorUri(key, row.login, "Chairman's Office");
+      const qrSvg = await generateQrSvg(uri);
       await logins(tx).where('id', row.id).update({ totp_pending: key, updated_at: tx.fn.now() });
       await record({
         place,
@@ -338,7 +341,8 @@ export const LOGIN_ROUTES: RouteDefinition[] = [
         body: {
           // Shown to the person setting it up, once, to type into the app. Never written in the history.
           key,
-          uri: authenticatorUri(key, row.login, "Chairman's Office"),
+          uri,
+          qrSvg,
           at: now.toISOString(),
         },
       };

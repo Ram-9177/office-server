@@ -222,6 +222,8 @@ describe('every table is protected', () => {
       'matters',
       'outbox',
       'outward_copies',
+      'print_scans',
+      'prints',
       'register_counters',
       'register_entries',
       'revisions',
@@ -264,7 +266,7 @@ describe('every table is protected', () => {
         permissive: 'PERMISSIVE',
       });
     }
-    expect(policies).toHaveLength(23);
+    expect(policies).toHaveLength(25);
   });
 
   it("Knex's own two tables hold no office data, and the API login cannot read them at all", async () => {

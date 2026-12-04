@@ -25,6 +25,7 @@ import { typeOf } from '../services/kinds';
 import { findMatter, matters, refuseIfClosed, type MatterRow } from '../services/matters';
 import { pageOf } from '../services/reach';
 import { holdersOf, showEntry, wentOf } from '../services/registers';
+import { printsAndScansOf, showPrint, showScan } from '../services/prints';
 import { documentTexts, showText, type TextRow } from '../services/texts';
 import { currentOf, revisions, showRevision, type RevisionRow } from '../services/revisions';
 import { VaultError } from '../vault';
@@ -115,6 +116,7 @@ export const DOCUMENT_ROUTES: RouteDefinition[] = [
         );
       const current = currentOf(stamped);
       const went = await wentOf(tx, paper.id);
+      const { printRows, scanRows } = await printsAndScansOf(tx, paper.id);
       const words = await documentTexts(tx)
         .where('document_id', paper.id)
         .first<TextRow | undefined>();
@@ -131,6 +133,8 @@ export const DOCUMENT_ROUTES: RouteDefinition[] = [
             ...showRevision(each, current),
             // Where this stamped copy went: who received it, on what day, how, and the proof.
             went: went.filter((line) => line.revision_id === each.id).map(showEntry),
+            prints: printRows.filter((p) => p.revision_id === each.id).map(showPrint),
+            scans: scanRows.filter((s) => s.revision_id === each.id).map(showScan),
           })),
           // Who holds which final. `behind` marks a receiver who still holds an old one.
           holders: holdersOf(went, stamped, current),

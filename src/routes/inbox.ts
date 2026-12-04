@@ -42,7 +42,7 @@ import { VaultError } from '../vault';
  * shared Microsoft account. It belongs to no Business yet, so the whole office sees what is waiting.
  * Filing is one act: a person confirms the tags, and the file goes to its room and its Matter.
  */
-const optionalText = (most: number, what: string) =>
+export const optionalText = (most: number, what: string) =>
   z
     .string({ error: `Type ${what} as plain words.` })
     .transform(tidy)
@@ -72,7 +72,7 @@ export const paperTags = {
   summary: optionalText(500, 'the summary'),
 };
 
-const waitingArrival = async (
+export const waitingArrival = async (
   tx: Parameters<typeof arrivals>[0],
   id: string,
   campusId: string,

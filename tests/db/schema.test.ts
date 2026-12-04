@@ -89,6 +89,8 @@ describe('where things live', () => {
         'document_texts',
         'logins',
         'sign_ins',
+        'prints',
+        'print_scans',
       ].sort(),
     );
   });

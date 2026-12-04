@@ -4,7 +4,7 @@ Read this at the start of every sitting. **Keep it true:** change it at the end 
 
 ## 1. In one minute
 
-- **Batches 0 to 6 are built and tested** (3 December 2026, in a cloud session), in both repositories.
+- **Batches 0 to 7 are built and tested** (batches 0–6 on 3 Dec 2026; batch 7 on 4 Dec 2026), in both repositories.
   Batch 0 is Kitchen's foundation, copied and renamed. Batch 1: Businesses and Matters, a Business limited
   to named people, roles, history. Batch 2: the vault and its stand-in, the Inbox, fingerprints, filing.
   Batch 3: working versions, Mark Final (revision and correction), withdraw, the file card, and the clean
@@ -12,31 +12,30 @@ Read this at the start of every sitting. **Keep it true:** change it at the end 
   where each final went, and who still holds an old one (`build-plan/B04_Registers.md`). Batch 5: search
   over titles, tags, the words inside Word, Excel, PowerPoint and text files, and the registers
   (`build-plan/B05_Search.md`). Batch 6: the office's own sign-in, with a password and an authenticator
-  app's code (`build-plan/B06_Sign_in.md`).
+  app's code (`build-plan/B06_Sign_in.md`). Batch 7: paper — print any stamped copy as a clean PDF with
+  an opaque QR code on every page, look up a print code, attach signed scans back onto the exact stamped
+  copy through the Inbox, and show the authenticator QR code (`build-plan/B07_Paper.md`).
 - **The Microsoft side is not built.** The vault is a stand-in: a folder on this machine. `VAULT=microsoft`
   refuses to start. The real one is batch 10, after Sri's Microsoft setup. Nothing has run against a real
   Microsoft account or a real mailbox.
 - **Mail is many mailboxes** (Sri, 3 December): each owner connects their own (Microsoft 365, Gmail or
   IMAP), each with its own rule. Word, Excel and PDF stay in the one shared account. It is batch 9.
-- **Nothing is on GitHub.** The repositories do not exist there yet. Sri creates them, then the push.
-- **From batch 7 on, Sri builds in Antigravity** (3 December). How to pick up: `docs/HANDOVER_ANTIGRAVITY.md`.
-- **Next is batch 7:** paper (print with a code, scan back). Sri said yes on 3 December to the tools for PDF text, OCR, QR and cleaning
-  the inside of Word files; each is still named in its batch's pull request.
+- **Next is batch 8:** who changed what (paragraph-level changes inside Word, compare two versions). Batch 7 added `pdf-lib`, `qrcode`, `jsqr`, `pngjs`, and `jpeg-js` with Sri's approval.
 
 | | `office-server` | `office-ui` |
 |---|---|---|
-| Tests (Node 22) | 686 in 53 files, all green | 243 in 11 files, all green |
-| Database | 11 migrations, 24 tables, all in `office` | — |
-| The code broken on purpose | batches 1 to 3: every break caught, after 4 new tests; batch 4: 16, all caught; batch 5: 17, one left as changing nothing real | batch 4: 12 and batch 5: 9, all caught; batches 1 to 3 not done |
-| In a real browser | — | walked as five people, end to end, at 390 and 1440 wide; pictures kept outside the repository |
+| Tests (Node 20) | 699 in 55 files, all green | 263 in 12 files, all green |
+| Database | 12 migrations, 26 tables, all in `office` | — |
+| The code broken on purpose | batches 1 to 3: every break caught, after 4 new tests; batch 4: 16, all caught; batch 5: 17, one left as changing nothing real; batch 6: 15, all caught; batch 7: 11, all caught after 2 new tests | batch 4: 12, batch 5: 9, batch 6: 10, batch 7: 11, all caught; batches 1 to 3 not done |
+| In a real browser | — | batch 7 walked at 390 and 1440 wide as Babu, Dr Iyer, Anand and Ms Farah |
 | Load, 1,000 made-up people | on almost no data: the register 322 / 515 ms, search 422 / 723 ms (median / 95th) | — |
 
 ## 2. What is in each repository
 
 Branches, `office-server`: `main` = `development` (the README only) → `feat/batch-0` → `feat/batch-1` →
-`feat/batch-2` → `feat/batch-3` → `feat/batch-4` → `feat/batch-5` → **`feat/batch-6`**.
+`feat/batch-2` → `feat/batch-3` → `feat/batch-4` → `feat/batch-5` → `feat/batch-6` → **`feat/batch-7`**.
 Branches, `office-ui`: `main` = `development` (the README only) → `feat/batch-3` (the shell and the
-screens of batches 1 to 3, in one commit) → `feat/batch-4` → `feat/batch-5` → **`feat/batch-6`**.
+screens of batches 1 to 3, in one commit) → `feat/batch-4` → `feat/batch-5` → `feat/batch-6` → **`feat/batch-7`**.
 
 | Batch | What it built |
 |---|---|
@@ -47,6 +46,7 @@ screens of batches 1 to 3, in one commit) → `feat/batch-4` → `feat/batch-5` 
 | 4 | The inward and outward registers, numbered per financial year (`IN/2026-27/0001`), never removed and struck with a reason; recording where a final went writes the outward line; the file card lists where each final went and flags whoever still holds an old one; a copy that has gone out cannot be withdrawn |
 | 5 | Our own careful zip reader; the words of Word, Excel, PowerPoint and text files read at filing, at each new version and at each look; one search over titles, tags, words and the registers, within the person's reach, with the place the words were found; the file card says whether its words are searched |
 | 6 | The office's own sign-in: logins given by the admin, a first password that must be changed, scrypt hashes, an authenticator app's code (RFC 6238, no library), five wrong tries and a rest, every try written down; Your sign-in and Logins screens |
+| 7 | Paper: print any stamped copy as a clean PDF with an opaque QR code on every page; scan back through the Inbox onto that exact stamped copy; authenticator QR image |
 
 ## Known limits (say them to Sri, do not hide them)
 
@@ -55,18 +55,16 @@ screens of batches 1 to 3, in one commit) → `feat/batch-4` → `feat/batch-5` 
 - The kinds of paper are a fixed list in the code, not a setting yet.
 - The vault and the database are two stores. A stop between them can leave a file nobody points at. It is
   harmless and nothing sweeps it yet.
-- Sign-in: built (batch 6), but no QR picture for the authenticator yet, and a pass cannot be ended early.
+- Sign-in: built (batch 6), authenticator QR picture added (batch 7); a pass cannot be ended early.
 - Search does not read PDFs, scans, or old .doc and .xls files yet: those are found by title and tags.
   No file made by Microsoft Word itself has been tried; only files from python-docx, openpyxl and LibreOffice.
-- Not built: print and QR, who changed what, mail, the Microsoft vault
-  and its sync tick, the one API for AI tools, OCR and the old files.
-- No security note and no load numbers yet for batches 1 to 3. Batches 4 and 5 have both (`security-notes/`).
+- Not built: who changed what, mail, the Microsoft vault and its sync tick, the one API for AI tools,
+  OCR and the old files.
+- No security note and no load numbers yet for batches 1 to 3. Batches 4 to 7 have security notes (`security-notes/`).
 
 ## 3. This machine
 
-- The cloud session has Node 22 and 24, **no Node 20**. Every check here ran on Node 22. The code uses
-  nothing newer than Node 20. Run `npm run check` once on Node 20 on the laptop.
-- The database is the machine's own PostgreSQL 16 (`npm run db:up` found Docker could not be used).
+- Local MacBook (`macOS`), running **Node v20.20.2** and Homebrew **PostgreSQL 16.10** (`127.0.0.1:5432` with `scram-sha-256` enabled for `office_app` and `office_admin`).
 
 ## 4. How Sri wants the work done
 
@@ -78,7 +76,7 @@ merge, tag, release or deploy.
 
 ## 5. What waits for a person
 
-- **Sri:** create the two private repositories on GitHub and say their names; the Microsoft setup (its page
-  ends in a handover sheet with the values this app needs); say yes or no to the tools of batches 7 and 13
-  (PDF text, OCR, QR, PDF stamping).
+- **Sri:** the Microsoft setup (its page ends in a handover sheet with the values this app needs);
+  real test mailboxes for batch 9; an AI key for batch 12; say yes or no to the OCR tool of batch 13;
+  deployment details for batch 14 (SMRU AWS).
 - **Nihal, if this app is to join UOS:** the module id, and the same open questions as Kitchen's.

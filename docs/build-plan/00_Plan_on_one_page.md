@@ -30,8 +30,8 @@ decisions every step shares. Each batch gets its own file here when it is built.
 | 4 | Registers (inward, outward) and where each final went | built |
 | 5 | Search: text from Word, Excel and text files; one prompt over papers and registers | built |
 | 6 | The office's own sign-in: logins, passwords, sessions; people and roles screens | built |
-| 7 | Paper: print any version with a code, scan back onto that version | next; Sri said yes to PDF and QR tools (3 Dec) |
-| 8 | Who changed what: sessions, paragraph-level changes, compare two versions | |
+| 7 | Paper: print any version with a code, scan back onto that version | built (`build-plan/B07_Paper.md`) |
+| 8 | Who changed what: sessions, paragraph-level changes, compare two versions | next |
 | 9 | Mail: many mailboxes, each connected by its owner; hide a mail; search with papers | needs real mailboxes to prove |
 | 10 | The Microsoft vault: Graph calls, the sync every few minutes, the tick | needs the handover sheet |
 | 11 | The one API for AI tools (MCP) with sign-in for each person | |
@@ -76,9 +76,11 @@ Roles: `staff` (S), `records_owner` (R), `admin` (A), `chairman` (C). Two trusts
 | `office.submission.record` | Record where a final went | S R | 4 |
 | `office.search.use` | Search the papers and the registers open to you | S R C | 5 |
 | `office.login.manage` | Give a login, reset it, unlock it or switch it off | A | 6 |
+| `office.print.make` | Print a stamped copy with a code for signature | S R | 7 |
+| `office.scan.attach` | Attach a signed or received scan onto the stamped copy it belongs to | S R | 7 |
 | `office.setting.view` / `.change` | See and change the office's settings | A (R sees) | with the first setting |
 
-Still to come with their batches: print, scans, changes, research checks, mail, mailboxes,
+Still to come with their batches: changes, research checks, mail, mailboxes,
 connections for AI tools, people and logins.
 
 ## 4. Decisions every step shares

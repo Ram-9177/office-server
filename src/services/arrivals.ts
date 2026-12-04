@@ -13,6 +13,7 @@ import { businesses, placeOfBusiness, type BusinessRow } from './businesses';
 import { alreadyFiled, type DocumentRow } from './documents';
 import { isKept } from './kinds';
 import { matters, type MatterRow } from './matters';
+import { detectPrintCode } from './prints';
 import { suggestFromName } from './titles';
 
 /**
@@ -51,6 +52,8 @@ export interface Suggested {
   docDate?: string;
   /** Set when the same file is already filed: the paper that holds it. */
   sameAs?: string;
+  /** Set when a print QR code was read from the scan: only the opaque code. */
+  printCode?: string;
 }
 
 export const arrivals = (tx: Knex.Transaction) => tx.withSchema('office').table('arrivals');
@@ -253,6 +256,9 @@ export async function takeIn(
 
   const file = await putInInbox(vault, name, incoming.bytes, incoming.at);
   try {
+    const suggested = suggest(name, await codesWithinReach(tx, incoming.campusId, access));
+    const printCode = await detectPrintCode(tx, incoming.campusId, incoming.bytes, ext);
+    if (printCode !== undefined) suggested.printCode = printCode;
     const [made] = await arrivals(tx)
       .insert({
         org_id: incoming.orgId,
@@ -266,9 +272,7 @@ export async function takeIn(
         arrived_at: incoming.at,
         arrived_by: incoming.by,
         private_to: incoming.keepPrivate ? incoming.by : null,
-        suggested: JSON.stringify(
-          suggest(name, await codesWithinReach(tx, incoming.campusId, access)),
-        ),
+        suggested: JSON.stringify(suggested),
       })
       .returning<ArrivalRow[]>('*');
     if (made === undefined) throw new Error('The arrival was not written.');
@@ -348,6 +352,15 @@ export async function lookInInbox(
     const suggested = suggest(file.name, codes);
     const same = await alreadyFiled(tx, office.campusId, file.fingerprint);
     if (same !== undefined) suggested.sameAs = same.id;
+    if (ext === 'pdf' || ext === 'png' || ext === 'jpg' || ext === 'jpeg') {
+      const printCode = await detectPrintCode(
+        tx,
+        office.campusId,
+        await vault.read(file.itemId),
+        ext,
+      );
+      if (printCode !== undefined) suggested.printCode = printCode;
+    }
     await arrivals(tx).insert({
       org_id: office.orgId,
       campus_id: office.campusId,
