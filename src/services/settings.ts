@@ -1,0 +1,153 @@
+import type { Knex } from 'knex';
+import type { ZodType } from 'zod';
+import type { Grant, Place } from '../access';
+import { Refusal } from '../http/errors';
+
+/**
+ * Settings (law 7): every number a rule uses is a setting, with its history. None lives in the code.
+ *
+ * The code knows only what settings there are: a key, a name a person reads, and the kind of value.
+ * The values are rows of `office.setting_values`. Changing a setting adds a row; nothing is written
+ * over. The value that applies at a moment is the newest one that has begun by then: the office's own
+ * if it has one, or else the one for the whole campus. If there is none, the setting is "not set", and
+ * the rule that needs it must wait: it never falls back on a number in the program.
+ */
+export interface SettingDefinition<T = unknown> {
+  /** The name a person reads. */
+  label: string;
+  /** The kind of value it takes. */
+  value: ZodType<T>;
+}
+
+export interface Settings<D extends Record<string, SettingDefinition>> {
+  readonly definitions: Readonly<D>;
+}
+
+type ValueOf<D, K extends keyof D> = D[K] extends SettingDefinition<infer T> ? T : never;
+
+const KEY = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$/;
+
+/** Checks the list of settings and makes it. A slip in a key is found when the server starts. */
+export function defineSettings<D extends Record<string, SettingDefinition>>(
+  definitions: D,
+): Settings<D> {
+  const problems: string[] = [];
+  for (const [key, definition] of Object.entries(definitions)) {
+    if (!KEY.test(key)) {
+      problems.push(
+        `The setting "${key}" must be written in lower-case words joined by dots, like "variance.tolerance_percent".`,
+      );
+    }
+    if (definition.label.trim() === '') {
+      problems.push(`The setting "${key}" has no name for a person to read.`);
+    }
+  }
+  if (problems.length > 0) {
+    throw new Error(`The list of settings is not right:\n- ${problems.join('\n- ')}`);
+  }
+  return Object.freeze({ definitions: Object.freeze({ ...definitions }) });
+}
+
+/** Office's own settings. Step 1.2 registers the thirteen of BRD section 8; each later step adds its own. */
+export const OFFICE_SETTINGS = defineSettings({});
+
+const values = (tx: Knex.Transaction) => tx.withSchema('office').table('setting_values');
+
+/**
+ * The value of a setting at a place, at a moment. Gives nothing when it was never set there.
+ * For the campus as a whole (`businessId` empty), only a value set for the whole campus counts.
+ */
+export async function readSetting<
+  D extends Record<string, SettingDefinition>,
+  K extends keyof D & string,
+>(
+  tx: Knex.Transaction,
+  settings: Settings<D>,
+  key: K,
+  place: Place,
+  at: Date,
+): Promise<ValueOf<D, K> | undefined> {
+  const found = await values(tx)
+    .where({ campus_id: place.campusId, key })
+    .andWhere('effective_from', '<=', at)
+    .andWhere((scope) => {
+      void scope.whereNull('business_id');
+      if (place.businessId !== null) void scope.orWhere('business_id', place.businessId);
+    })
+    // The office's own value first; then the newest that has begun; of two for the same moment, the one set last.
+    .orderByRaw('(business_id is not null) desc, effective_from desc, seq desc')
+    .first<{ value: unknown } | undefined>('value');
+  if (found === undefined) return undefined;
+
+  const definition = settings.definitions[key];
+  const read = definition?.value.safeParse(found.value);
+  if (read === undefined || !read.success) {
+    // A stored value that the setting no longer takes is never guessed at.
+    throw new Error(
+      `The stored value of the setting "${key}" is not of the kind the setting takes.`,
+    );
+  }
+  return read.data as ValueOf<D, K>;
+}
+
+export interface SettingChange<
+  D extends Record<string, SettingDefinition>,
+  K extends keyof D & string,
+> {
+  key: K;
+  /** Where the value is to hold: one office, or the whole campus. */
+  place: Place;
+  value: ValueOf<D, K>;
+  /** From when it holds. Never before the moment it is set: the past is not rewritten. */
+  effectiveFrom: Date;
+  orgId: string;
+  setBy: string;
+  /** The moment it is set, by Office's clock. */
+  setAt: Date;
+  /** The role it is set as. */
+  as: Grant;
+}
+
+/**
+ * Sets a new value for a setting: one more row, beside the old ones.
+ * Gives back the value that held there until now and the new one, for the history of the act.
+ * The caller is an act: it has already asked whether the person may, and it writes the history row.
+ */
+export async function changeSetting<
+  D extends Record<string, SettingDefinition>,
+  K extends keyof D & string,
+>(
+  tx: Knex.Transaction,
+  settings: Settings<D>,
+  change: SettingChange<D, K>,
+): Promise<{ id: string; before: ValueOf<D, K> | undefined; after: ValueOf<D, K> }> {
+  const definition = settings.definitions[change.key];
+  if (definition === undefined) throw new Error(`There is no setting "${change.key}".`);
+  const after = definition.value.parse(change.value) as ValueOf<D, K>;
+  if (change.effectiveFrom.getTime() < change.setAt.getTime()) {
+    throw new Refusal(
+      400,
+      'INVALID_INPUT',
+      'A setting can change from now on, not in the past. Give a moment that has not passed.',
+    );
+  }
+
+  const before = await readSetting(tx, settings, change.key, change.place, change.effectiveFrom);
+  const [made] = await values(tx)
+    .insert({
+      org_id: change.orgId,
+      campus_id: change.place.campusId,
+      business_id: change.place.businessId,
+      key: change.key,
+      value: JSON.stringify(after),
+      effective_from: change.effectiveFrom,
+      set_at: change.setAt,
+      set_by: change.setBy,
+      role: change.as.role,
+      assignment_id: change.as.assignmentId,
+    })
+    .returning<{ id: string }[]>('id');
+  if (made === undefined) throw new Error('The value of the setting was not written.');
+
+  return { id: made.id, before, after };
+}

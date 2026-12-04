@@ -1,0 +1,83 @@
+# Chairman's Office app — where the build stands, and how to go on
+
+Read this at the start of every sitting. **Keep it true:** change it at the end of every step.
+
+## 1. In one minute
+
+- **All 15 batches (0 to 14) are built and tested** in both repositories. Batches 0 to 6 in Claude Code
+  (3 Dec), 7 to 12 in Antigravity (4 Dec), 13 and 14 in Claude Code (4 Dec). See each batch's file in
+  `build-plan/` and its note in `security-notes/`.
+- **Batch 13** reads scans by OCR, PDFs, and old .doc/.xls/.ppt files with the server's own programs;
+  brings old files in from Legacy; merges exact twins. It also made the outside AI door read-only again
+  (it could file, tag and write register lines).
+- **Batch 14** adds the production build, the setup of the real office and its first admin, a year of
+  made-up data for the load measure, a search fast enough for it, and the going-live steps
+  (`deploy/GO_LIVE.md`).
+- **What has never run for real:** Microsoft 365 (tested only against a pretend Microsoft server), real
+  mailboxes, the server files in `deploy/` on a real machine. Those need Sri's Microsoft setup and a server.
+- **Sri's acts left:** review and merge the pull requests into `development` in order; cut
+  `release/1.0.0`; merge into `main`; tag `v1.0.0`; set up the server with `deploy/GO_LIVE.md`.
+
+| | `office-server` | `office-ui` |
+|---|---|---|
+| Tests | 741 in 65 files, all green; the build is part of the check | 315 in 18 files, all green |
+| Database | 18 migrations, 34 tables, all in `office` | — |
+| Load, a year of data (20,000 papers) | search 0.24 to 0.5 s a call; register 80 ms median for 1,000 people | — |
+
+## 2. What is in each repository
+
+Branches, `office-server`: `main` = `development` (the README only) → `feat/batch-0` → `feat/batch-1` →
+`feat/batch-2` → `feat/batch-3` → `feat/batch-4` → `feat/batch-5` → `feat/batch-6` → `feat/batch-7` → `feat/batch-8` → `feat/batch-9` → `feat/batch-10` → `feat/batch-11` → `feat/batch-12` → `feat/batch-13` → **`feat/batch-14`**.
+Branches, `office-ui`: `main` = `development` (the README only) → `feat/batch-3` (the shell and the
+screens of batches 1 to 3, in one commit) → `feat/batch-4` → `feat/batch-5` → `feat/batch-6` → `feat/batch-7` → `feat/batch-8` → `feat/batch-9` → `feat/batch-10` → `feat/batch-11` → `feat/batch-12` → `feat/batch-13` → **`feat/batch-14`**.
+
+| Batch | What it built |
+|---|---|
+| 0 | The foundation, as in Kitchen: checks, push guard, `GET /health`, PostgreSQL 16, the two logins, migrations, seeds, the copies of people, passes (RS256 only), row-level security, the catalogue, roles for a Business, the one route wrapper, the append-only history, settings over time, the bench clock and doors, a time limit on every request, the load harness |
+| 1 | Businesses (a short code that never changes) and Matters; a limited Business opens only for the people named and the Chairman, and answers "not found" to everyone else; give and end a role, never your own, never the last admin; the history screen |
+| 2 | The vault behind one interface, with a stand-in; the Inbox (dropped files and files Word saved on the shared account); a fingerprint for every file, so the same file is never filed twice; filing into a room and a Matter with a title that holds no "final", "v3" or "(2)"; private arrivals |
+| 3 | Versions of a working paper (uploaded, or found after Word saved); Mark Final as Rev 1, Rev 2 (a revision) or Rev 1.1 (a correction, on someone's word); the stamped copy kept in Records under a stamped name; withdraw with a reason; "changed since the stamp"; the clean copy for outside; the file card |
+| 4 | The inward and outward registers, numbered per financial year (`IN/2026-27/0001`), never removed and struck with a reason; recording where a final went writes the outward line; the file card lists where each final went and flags whoever still holds an old one; a copy that has gone out cannot be withdrawn |
+| 5 | Our own careful zip reader; the words of Word, Excel, PowerPoint and text files read at filing, at each new version and at each look; one search over titles, tags, words and the registers, within the person's reach, with the place the words were found; the file card says whether its words are searched |
+| 6 | The office's own sign-in: logins given by the admin, a first password that must be changed, scrypt hashes, an authenticator app's code (RFC 6238, no library), five wrong tries and a rest, every try written down; Your sign-in and Logins screens |
+| 7 | Paper: print any stamped copy as a clean PDF with an opaque QR code on every page; scan back through the Inbox onto that exact stamped copy; authenticator QR image |
+| 8 | Who changed what: editing sessions, Word tracked changes, and paragraph-level comparison of any two versions |
+| 9 | Mail: multi-mailbox connection, Personal folder exclusion, start-date/newsletter filter, dedup, owner hide, filing into Matters, outward register auto-fill & draft-sent-outside notices |
+| 10 | Microsoft Graph Drive vault (`src/vault/graph.ts`, upload sessions, copy monitor, delta recovery) & sync tick (`GET /sync/status`, `POST /sync/tick`) |
+| 11 | One door for AI tools (`POST /mcp`), Confidential exclusion, Unchecked AI Library research verification, Admin AI app allow-list & connection kill-switch |
+| 12 | In-app AI (`src/ai/`, `office.ai_cache`): Ask the office with citations, fingerprint-cached tag suggestions, and change-note drafting inside Mark Final |
+| 13 | OCR, PDFs and old Office files read with the server's own programs; old files from Legacy; twins merged; the outside AI door made read-only |
+| 14 | Production build and start; setup of the real office and first admin; a year of data and a fast search; going-live steps in `deploy/` |
+
+## Known limits (say them to Sri, do not hide them)
+
+- A clean copy has a clean **name**. It does not yet remove tracked changes, comments or author names
+  **inside** a Word file. That needs a document tool, which needs Sri's yes.
+- The kinds of paper are a fixed list in the code, not a setting yet.
+- The vault and the database are two stores. A stop between them can leave a file nobody points at. It is
+  harmless and nothing sweeps it yet.
+- Sign-in: built (batch 6), authenticator QR picture added (batch 7); a pass cannot be ended early.
+- No file made by Microsoft Word itself has been tried; only files from python-docx, openpyxl and LibreOffice.
+- Microsoft 365 and mail were tested only against stand-ins; never against a real tenant or mailbox.
+- The comparison of versions had no screen test for refreshing after a save (mended 4 December): the
+  test plan asks for one.
+- No security note and no load numbers for batches 1 to 3; batches 4 to 14 have security notes.
+- **To test everything once more:** `docs/TEST_PLAN_ANTIGRAVITY.md`.
+
+## 3. This machine
+
+- Local MacBook (`macOS`), running **Node v20.20.2** and Homebrew **PostgreSQL 16.10** (`127.0.0.1:5432` with `scram-sha-256` enabled for `office_app` and `office_admin`).
+
+## 4. How Sri wants the work done
+
+The same as Kitchen (`kitchen-server/docs/WHERE_WE_ARE.md`, section 4): batch by batch without waiting for
+a go; one branch per batch, one commit per step; tests with the code, `npm run check` green before every
+commit; flows and buttons first, the look later; plain, simple English; made-up data only.
+Stop and ask before: a new library or tool, a real secret, a real mailbox or Microsoft account, and any
+merge, tag, release or deploy.
+
+## 5. What waits for a person
+
+- **Sri:** run the test plan in Antigravity; the pull requests and the release; the Microsoft setup; real
+  test mailboxes; an AI key if AI inside the app is wanted; a server (SMRU AWS) with `deploy/GO_LIVE.md`.
+- **Nihal, if this app is to join UOS:** the module id, and the same open questions as Kitchen's.

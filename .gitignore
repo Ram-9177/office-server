@@ -1,0 +1,27 @@
+# what npm installs and what tools write
+node_modules/
+dist/
+coverage/
+
+# secrets and local settings never go into Git. .env.example holds the names only.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+keys/
+
+# editors and the operating system
+.DS_Store
+.idea/
+.vscode/
+*.log
+
+# what the test bench remembers on this machine
+.bench/
+
+# the files of the stand-in vault on this machine
+.vault/
+
+# the real office's people, written by npm run office:setup
+deploy/office.json

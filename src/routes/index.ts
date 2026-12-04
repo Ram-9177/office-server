@@ -1,0 +1,49 @@
+import type { RouteDefinition } from '../http/route';
+import { AI_ROUTES } from './ai';
+import { BUSINESS_ROUTES } from './businesses';
+import { CHANGE_ROUTES } from './changes';
+import { DOCUMENT_ROUTES } from './documents';
+import { HISTORY_ROUTES } from './history';
+import { INBOX_ROUTES } from './inbox';
+import { lists } from './lists';
+import { LEGACY_ROUTES } from './legacy';
+import { LOGIN_ROUTES } from './logins';
+import { MAIL_ROUTES } from './mail';
+import { MCP_ROUTES } from './mcp';
+import { MATTER_ROUTES } from './matters';
+import { me } from './me';
+import { PRINT_ROUTES } from './prints';
+import { REGISTER_ROUTES } from './register';
+import { ROLE_ROUTES } from './roles';
+import { SEARCH_ROUTES } from './search';
+import { SYNC_ROUTES } from './sync';
+import { WORKING_ROUTES } from './working';
+
+/**
+ * Every route of the Office, each one a definition: its address, the one permission it asks for, whether
+ * it reads or acts, the shape of what it takes, and its work.
+ *
+ * `buildApp` mounts this list through the one wrapper in `src/http/route.ts`. Nothing else may add a
+ * route, so there is no route without a permission check. Each step adds the routes of what it builds.
+ */
+export const OFFICE_ROUTES: readonly RouteDefinition[] = [
+  me,
+  lists,
+  ...BUSINESS_ROUTES,
+  ...MATTER_ROUTES,
+  ...INBOX_ROUTES,
+  ...DOCUMENT_ROUTES,
+  ...WORKING_ROUTES,
+  ...CHANGE_ROUTES,
+  ...PRINT_ROUTES,
+  ...REGISTER_ROUTES,
+  ...MAIL_ROUTES,
+  ...MCP_ROUTES,
+  ...AI_ROUTES,
+  ...SEARCH_ROUTES,
+  ...SYNC_ROUTES,
+  ...ROLE_ROUTES,
+  ...LOGIN_ROUTES,
+  ...LEGACY_ROUTES,
+  ...HISTORY_ROUTES,
+];

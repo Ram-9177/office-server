@@ -1,0 +1,34 @@
+# The same checks as on the laptop, run by GitHub (the team's branch rule, 21 November 2026):
+# on every pull request, and again on main, development and a release branch after every merge.
+name: Check
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - development
+      - 'release/**'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Format, lint, type check, tests, migrations
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # The whole history, so that the tests can compare the migrations with the ones on development.
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      # The tests run against a real PostgreSQL 16. db:up writes .env for this machine, with passwords
+      # made on the spot, and starts the database of docker-compose.yml, as on a laptop.
+      - run: npm run db:up
+      - run: npm run check

@@ -1,0 +1,274 @@
+import type { Knex } from 'knex';
+import { externalApiHeaders, type FetchLike } from '../auth/external';
+import type { AiSettings } from '../config';
+import { DOC_TYPE_KEYS, type DocType } from '../services/kinds';
+
+export const aiCache = (tx: Knex.Transaction) => tx.withSchema('office').table('ai_cache');
+
+export interface SuggestedTags {
+  title: string;
+  docType: DocType;
+  businessId: string | null;
+  matterId: string | null;
+  party: string | null;
+  docDate: string | null;
+  refNo: string | null;
+  summary: string | null;
+  source: 'standin' | 'openai' | 'gemini' | 'cache';
+}
+
+export interface AskCitation {
+  kind: 'paper' | 'mail' | 'register';
+  id: string;
+  label: string;
+  excerpt: string;
+}
+
+export interface AskAnswer {
+  question: string;
+  answer: string;
+  citations: AskCitation[];
+  confidentialExcluded: true;
+}
+
+export interface AiClient {
+  suggestTags(input: {
+    fileName: string;
+    text: string;
+    businesses: { id: string; code: string; name: string }[];
+    matters: { id: string; businessId: string; title: string }[];
+  }): Promise<SuggestedTags>;
+  askOffice(input: { question: string; hits: AskCitation[] }): Promise<AskAnswer>;
+  summariseChanges(input: {
+    title: string;
+    diffLines: { kind: string; before: string | null; after: string | null }[];
+    authors: string[];
+  }): Promise<string>;
+}
+
+const KNOWN_TYPE_SET = new Set<string>(DOC_TYPE_KEYS);
+
+function inferDocType(haystack: string): DocType {
+  const lower = haystack.toLowerCase();
+  if (lower.includes('dpr')) return 'dpr';
+  if (lower.includes('contract') || lower.includes('agreement')) return 'agreement';
+  if (lower.includes('invoice') || lower.includes('bill')) return 'bill';
+  if (lower.includes('order') || lower.includes('sanction')) return 'order';
+  if (lower.includes('minute')) return 'minutes';
+  if (lower.includes('report') || lower.includes('norm')) return 'report';
+  if (lower.includes('letter') || lower.includes('dear ')) return 'letter';
+  if (lower.includes('research') || lower.includes('aicte') || lower.includes('ugc')) {
+    return 'research';
+  }
+  return 'note';
+}
+
+function inferDate(text: string): string | null {
+  const iso = /\b(20\d{2}-\d{2}-\d{2})\b/.exec(text);
+  if (iso !== null) return iso[1] ?? null;
+  return null;
+}
+
+function inferRefNo(text: string): string | null {
+  const m = /\b(?:Ref|No|F\.No|Ref\.No)[:.\s#]*([A-Za-z0-9/_-]{3,40})/i.exec(text);
+  return m?.[1] ?? null;
+}
+
+function inferParty(text: string): string | null {
+  const m = /\b(?:From|To|Party|Bank|Vendor|Authority):\s*([^\n.;]{2,80})/i.exec(text);
+  return m?.[1]?.trim() ?? null;
+}
+
+function buildHeuristicTags(input: {
+  fileName: string;
+  text: string;
+  businesses: { id: string; code: string; name: string }[];
+  matters: { id: string; businessId: string; title: string }[];
+}): SuggestedTags {
+  const combined = `${input.fileName}\n${input.text.slice(0, 4000)}`;
+  const lower = combined.toLowerCase();
+
+  const biz = input.businesses.find((b) => {
+    const escaped = b.code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return (
+      new RegExp(`\\b${escaped}\\b`, 'i').test(combined) || lower.includes(b.name.toLowerCase())
+    );
+  });
+  const matter = input.matters.find(
+    (m) => (biz === undefined || m.businessId === biz.id) && lower.includes(m.title.toLowerCase()),
+  );
+  const baseTitle =
+    input.fileName
+      .replace(/\.[^.]+$/, '')
+      .replace(/[_-]+/g, ' ')
+      .trim() || 'Document';
+  const docType = inferDocType(combined);
+  const cleanSummary = input.text.replace(/\s+/g, ' ').trim().slice(0, 200) || null;
+
+  return {
+    title: baseTitle.slice(0, 120),
+    docType: KNOWN_TYPE_SET.has(docType) ? docType : 'note',
+    businessId: biz?.id ?? matter?.businessId ?? null,
+    matterId: matter?.id ?? null,
+    party: inferParty(combined),
+    docDate: inferDate(combined),
+    refNo: inferRefNo(combined),
+    summary: cleanSummary,
+    source: 'standin',
+  };
+}
+
+/** Deterministic offline AI client used whenever no external AI key is configured. */
+export function standinAiClient(): AiClient {
+  return {
+    suggestTags(input) {
+      return Promise.resolve(buildHeuristicTags(input));
+    },
+    askOffice({ question, hits }) {
+      if (hits.length === 0) {
+        return Promise.resolve({
+          question,
+          answer: 'No source found in reachable office papers, mail, or registers.',
+          citations: [],
+          confidentialExcluded: true,
+        });
+      }
+      const lines = hits.slice(0, 5).map((h, i) => `[${i + 1}] ${h.label}: ${h.excerpt}`);
+      return Promise.resolve({
+        question,
+        answer: `Found ${hits.length} matching source${hits.length === 1 ? '' : 's'} (Confidential room excluded): ${lines.join(' ')}`,
+        citations: hits.slice(0, 5),
+        confidentialExcluded: true,
+      });
+    },
+    summariseChanges({ title, diffLines, authors }) {
+      const changed = diffLines.filter((d) => d.kind === 'changed').length;
+      const added = diffLines.filter((d) => d.kind === 'added').length;
+      const removed = diffLines.filter((d) => d.kind === 'removed').length;
+      const parts: string[] = [];
+      if (changed > 0) parts.push(`${changed} paragraph${changed === 1 ? '' : 's'} revised`);
+      if (added > 0) parts.push(`${added} added`);
+      if (removed > 0) parts.push(`${removed} removed`);
+      const body = parts.length === 0 ? 'Minor wording alignment' : parts.join(', ');
+      const by = authors.length > 0 ? ` by ${authors.join(', ')}` : '';
+      return Promise.resolve(`${title}: ${body}${by}.`.slice(0, 300));
+    },
+  };
+}
+
+/** Creates an external OpenAI-compatible or Gemini AI client using server-side env credentials, falling back cleanly if unconfigured. */
+export function aiClientFromSettings(settings: AiSettings, fetchFn: FetchLike = fetch): AiClient {
+  if (settings.provider === 'standin' || settings.apiKey === undefined) {
+    return standinAiClient();
+  }
+  const fallback = standinAiClient();
+  const apiKey = settings.apiKey.reveal();
+
+  async function complete(system: string, userPrompt: string): Promise<string> {
+    if (settings.provider === 'openai') {
+      const url =
+        (settings.baseUrl ?? 'https://api.openai.com/v1').replace(/\/+$/, '') + '/chat/completions';
+      const res = await fetchFn(url, {
+        method: 'POST',
+        headers: externalApiHeaders(apiKey, { 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          model: settings.model,
+          temperature: 0.1,
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: userPrompt },
+          ],
+        }),
+      });
+      if (!res.ok) throw new Error(`AI provider returned status ${res.status}.`);
+      const data = (await res.json()) as {
+        choices?: { message?: { content?: string } }[];
+      };
+      return data.choices?.[0]?.message?.content?.trim() ?? '';
+    }
+
+    const base = (settings.baseUrl ?? 'https://generativelanguage.googleapis.com/v1beta').replace(
+      /\/+$/,
+      '',
+    );
+    const url = `${base}/models/${encodeURIComponent(settings.model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const res = await fetchFn(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: `${system}\n\n${userPrompt}` }] }],
+      }),
+    });
+    if (!res.ok) throw new Error(`Gemini returned status ${res.status}.`);
+    const data = (await res.json()) as {
+      candidates?: { content?: { parts?: { text?: string }[] } }[];
+    };
+    return data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? '';
+  }
+
+  return {
+    async suggestTags(input) {
+      const heuristic = await fallback.suggestTags(input);
+      const bizIds = new Set(input.businesses.map((b) => b.id));
+      const matterMap = new Map(input.matters.map((m) => [m.id, m]));
+      const text = await complete(
+        'Return compact JSON with keys docType, party, docDate (YYYY-MM-DD or null), refNo, summary, businessId, matterId.',
+        `File: ${input.fileName}\nAllowed docTypes: ${DOC_TYPE_KEYS.join(', ')}\nAllowed businesses: ${JSON.stringify(input.businesses)}\nAllowed matters: ${JSON.stringify(input.matters)}\n\n${input.text.slice(0, 6000)}`,
+      );
+      try {
+        const parsed = JSON.parse(text) as Partial<SuggestedTags>;
+        const chosenMatter =
+          typeof parsed.matterId === 'string' ? matterMap.get(parsed.matterId) : undefined;
+        const chosenBiz =
+          typeof parsed.businessId === 'string' && bizIds.has(parsed.businessId)
+            ? parsed.businessId
+            : (chosenMatter?.businessId ?? heuristic.businessId);
+        return {
+          title: heuristic.title,
+          docType:
+            parsed.docType !== undefined && KNOWN_TYPE_SET.has(parsed.docType)
+              ? parsed.docType
+              : heuristic.docType,
+          businessId: chosenBiz,
+          matterId: chosenMatter?.id ?? heuristic.matterId,
+          party: typeof parsed.party === 'string' ? parsed.party.slice(0, 120) : heuristic.party,
+          docDate:
+            typeof parsed.docDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.docDate)
+              ? parsed.docDate
+              : heuristic.docDate,
+          refNo: typeof parsed.refNo === 'string' ? parsed.refNo.slice(0, 80) : heuristic.refNo,
+          summary:
+            typeof parsed.summary === 'string' ? parsed.summary.slice(0, 500) : heuristic.summary,
+          source: settings.provider,
+        };
+      } catch {
+        return heuristic;
+      }
+    },
+
+    async askOffice({ question, hits }) {
+      if (hits.length === 0) return fallback.askOffice({ question, hits });
+      const context = hits
+        .map((h, i) => `[${i + 1}] (${h.kind}) ${h.label}: ${h.excerpt}`)
+        .join('\n');
+      const reply = await complete(
+        'Answer strictly from the provided numbered office sources. Always cite [1], [2], etc. Never invent facts.',
+        `Question: ${question}\n\nSources:\n${context}`,
+      );
+      return {
+        question,
+        answer: reply || (await fallback.askOffice({ question, hits })).answer,
+        citations: hits.slice(0, 5),
+        confidentialExcluded: true,
+      };
+    },
+
+    async summariseChanges(input) {
+      const draft = await complete(
+        'Write a concise 1-sentence change note (max 250 chars) for marking an official paper Final.',
+        `Paper: ${input.title}\nAuthors: ${input.authors.join(', ')}\nDiffs: ${JSON.stringify(input.diffLines.slice(0, 20))}`,
+      );
+      return (draft || (await fallback.summariseChanges(input))).slice(0, 300);
+    },
+  };
+}

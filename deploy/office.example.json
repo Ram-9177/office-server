@@ -1,0 +1,9 @@
+{
+  "organisation": { "name": "St. Mary's Group" },
+  "office": { "name": "Chairman's Office" },
+  "people": [
+    { "name": "Ms Farah (example)", "admin": true, "login": "farah" },
+    { "name": "Anand (example)" },
+    { "name": "Babu (example)" }
+  ]
+}
