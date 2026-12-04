@@ -27,9 +27,9 @@ Read this at the start of every sitting. **Keep it true:** change it at the end 
 ## 2. What is in each repository
 
 Branches, `office-server`: `main` = `development` (the README only) → `feat/batch-0` → `feat/batch-1` →
-`feat/batch-2` → `feat/batch-3` → `feat/batch-4` → `feat/batch-5` → `feat/batch-6` → `feat/batch-7` → `feat/batch-8` → `feat/batch-9` → `feat/batch-10` → `feat/batch-11` → **`feat/batch-12`**.
+`feat/batch-2` → `feat/batch-3` → `feat/batch-4` → `feat/batch-5` → `feat/batch-6` → `feat/batch-7` → `feat/batch-8` → `feat/batch-9` → `feat/batch-10` → `feat/batch-11` → `feat/batch-12` → `feat/batch-13` → **`feat/batch-14`**.
 Branches, `office-ui`: `main` = `development` (the README only) → `feat/batch-3` (the shell and the
-screens of batches 1 to 3, in one commit) → `feat/batch-4` → `feat/batch-5` → `feat/batch-6` → `feat/batch-7` → `feat/batch-8` → `feat/batch-9` → `feat/batch-10` → `feat/batch-11` → **`feat/batch-12`**.
+screens of batches 1 to 3, in one commit) → `feat/batch-4` → `feat/batch-5` → `feat/batch-6` → `feat/batch-7` → `feat/batch-8` → `feat/batch-9` → `feat/batch-10` → `feat/batch-11` → `feat/batch-12` → `feat/batch-13` → **`feat/batch-14`**.
 
 | Batch | What it built |
 |---|---|
@@ -46,6 +46,8 @@ screens of batches 1 to 3, in one commit) → `feat/batch-4` → `feat/batch-5` 
 | 10 | Microsoft Graph Drive vault (`src/vault/graph.ts`, upload sessions, copy monitor, delta recovery) & sync tick (`GET /sync/status`, `POST /sync/tick`) |
 | 11 | One door for AI tools (`POST /mcp`), Confidential exclusion, Unchecked AI Library research verification, Admin AI app allow-list & connection kill-switch |
 | 12 | In-app AI (`src/ai/`, `office.ai_cache`): Ask the office with citations, fingerprint-cached tag suggestions, and change-note drafting inside Mark Final |
+| 13 | OCR, PDFs and old Office files read with the server's own programs; old files from Legacy; twins merged; the outside AI door made read-only |
+| 14 | Production build and start; setup of the real office and first admin; a year of data and a fast search; going-live steps in `deploy/` |
 
 ## Known limits (say them to Sri, do not hide them)
 
@@ -55,11 +57,12 @@ screens of batches 1 to 3, in one commit) → `feat/batch-4` → `feat/batch-5` 
 - The vault and the database are two stores. A stop between them can leave a file nobody points at. It is
   harmless and nothing sweeps it yet.
 - Sign-in: built (batch 6), authenticator QR picture added (batch 7); a pass cannot be ended early.
-- Search does not read PDFs, scans, or old .doc and .xls files yet: those are found by title and tags.
-  No file made by Microsoft Word itself has been tried; only files from python-docx, openpyxl and LibreOffice.
-- Not built: who changed what, mail, the Microsoft vault and its sync tick, the one API for AI tools,
-  OCR and the old files.
-- No security note and no load numbers yet for batches 1 to 3. Batches 4 to 7 have security notes (`security-notes/`).
+- No file made by Microsoft Word itself has been tried; only files from python-docx, openpyxl and LibreOffice.
+- Microsoft 365 and mail were tested only against stand-ins; never against a real tenant or mailbox.
+- The comparison of versions had no screen test for refreshing after a save (mended 4 December): the
+  test plan asks for one.
+- No security note and no load numbers for batches 1 to 3; batches 4 to 14 have security notes.
+- **To test everything once more:** `docs/TEST_PLAN_ANTIGRAVITY.md`.
 
 ## 3. This machine
 
@@ -75,7 +78,6 @@ merge, tag, release or deploy.
 
 ## 5. What waits for a person
 
-- **Sri:** the Microsoft setup (its page ends in a handover sheet with the values this app needs);
-  real test mailboxes for batch 9; an AI key for batch 12; say yes or no to the OCR tool of batch 13;
-  deployment details for batch 14 (SMRU AWS).
+- **Sri:** run the test plan in Antigravity; the pull requests and the release; the Microsoft setup; real
+  test mailboxes; an AI key if AI inside the app is wanted; a server (SMRU AWS) with `deploy/GO_LIVE.md`.
 - **Nihal, if this app is to join UOS:** the module id, and the same open questions as Kitchen's.
