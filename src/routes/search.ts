@@ -91,7 +91,15 @@ export const SEARCH_ROUTES: RouteDefinition[] = [
           }
           void q.andWhere((any) => {
             void any
-              .whereRaw(`document_texts.tsv @@ ${asked}`, [query.q])
+              // Asked of the words index first, so that only matching papers are read.
+              .whereIn(
+                'documents.id',
+                tx
+                  .withSchema('office')
+                  .from('document_texts')
+                  .select('document_id')
+                  .whereRaw(`tsv @@ ${asked}`, [query.q]),
+              )
               .orWhereRaw(`${tags} @@ ${asked}`, [query.q])
               .orWhereILike('documents.title', like)
               .orWhereILike('documents.ref_no', like);
@@ -111,15 +119,17 @@ export const SEARCH_ROUTES: RouteDefinition[] = [
          end as snippet`,
         [query.q, query.q],
       );
-      const { total, rows } = await pageOf<Found>(
-        papers,
-        query,
-        [
+      // One pass: the page and the count of all matches together (a year of papers made two passes slow).
+      const rows = await papers
+        .clone()
+        .orderBy([
           { column: 'rank', order: 'desc' },
           { column: 'documents.updated_at', order: 'desc' },
           { column: 'documents.id', order: 'asc' },
-        ],
-        [
+        ])
+        .limit(query.pageSize)
+        .offset((query.page - 1) * query.pageSize)
+        .select<(Found & { full_count: string })[]>(
           'documents.*',
           'businesses.code as business_code',
           'businesses.name as business_name',
@@ -127,8 +137,15 @@ export const SEARCH_ROUTES: RouteDefinition[] = [
           'document_texts.state as text_state',
           rank,
           snippet,
-        ],
-      );
+          tx.raw('count(*) over () as full_count'),
+        );
+      // A page past the last one holds no row to read the count from: count then, once.
+      const total =
+        rows[0] !== undefined
+          ? Number(rows[0].full_count)
+          : query.page === 1
+            ? 0
+            : (await pageOf<Found>(papers, { page: 1, pageSize: 1 }, ['documents.id'])).total;
 
       // The lines of the registers that match, newest first: the first few, and how many there are.
       const lines = registerEntries(tx)

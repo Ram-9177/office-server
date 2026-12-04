@@ -182,6 +182,9 @@ describe('what is found', () => {
     const page = (await as(PERSON.babu).get('/search?q=hostel&pageSize=1&page=2')).body as Results;
     expect(page.total).toBe(2);
     expect(page.rows.map((each) => each.title)).toEqual(['Loan request letter']);
+    // A page past the last one: no rows, and still the right count.
+    const past = (await as(PERSON.babu).get('/search?q=hostel&pageSize=1&page=9')).body as Results;
+    expect([past.total, past.rows.length]).toEqual([2, 0]);
     expect((await search('hostel', PERSON.babu, `&businessId=${BUSINESS.trust.id}`)).total).toBe(0);
   });
 });

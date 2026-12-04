@@ -22,3 +22,6 @@ keys/
 
 # the files of the stand-in vault on this machine
 .vault/
+
+# the real office's people, written by npm run office:setup
+deploy/office.json

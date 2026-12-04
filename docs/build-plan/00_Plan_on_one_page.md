@@ -36,8 +36,8 @@ decisions every step shares. Each batch gets its own file here when it is built.
 | 10 | The Microsoft vault: Graph calls, the sync every few minutes, the tick | needs the handover sheet |
 | 11 | The one API for AI tools (MCP) with sign-in for each person | |
 | 12 | AI inside the app: suggested tags, change notes, answers with sources | needs an AI key |
-| 13 | Scans read by OCR; old files in three passes; twins | needs a yes: OCR tool |
-| 14 | The full test, the load measure, and going live | |
+| 13 | Scans read by OCR; old files in three passes; twins | built |
+| 14 | The full test, the load measure, and going live | built; going live is Sri's (deploy/GO_LIVE.md) |
 
 The "State" column is kept true in `../WHERE_WE_ARE.md`.
 

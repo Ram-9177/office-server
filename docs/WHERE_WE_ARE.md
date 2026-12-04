@@ -4,39 +4,25 @@ Read this at the start of every sitting. **Keep it true:** change it at the end 
 
 ## 1. In one minute
 
-- **Batches 0 to 12 are built and tested** (batches 0–6 on 3 Dec 2026; batches 7–12 on 4 Dec 2026), in both repositories.
-  Batch 0 is Kitchen's foundation, copied and renamed. Batch 1: Businesses and Matters, a Business limited
-  to named people, roles, history. Batch 2: the vault and its stand-in, the Inbox, fingerprints, filing.
-  Batch 3: working versions, Mark Final (revision and correction), withdraw, the file card, and the clean
-  copy for outside, whose name shows no revision (law 7). Batch 4: the inward and outward registers,
-  where each final went, and who still holds an old one (`build-plan/B04_Registers.md`). Batch 5: search
-  over titles, tags, the words inside Word, Excel, PowerPoint and text files, and the registers
-  (`build-plan/B05_Search.md`). Batch 6: the office's own sign-in, with a password and an authenticator
-  app's code (`build-plan/B06_Sign_in.md`). Batch 7: paper — print any stamped copy as a clean PDF with
-  an opaque QR code on every page, look up a print code, attach signed scans back onto the exact stamped
-  copy through the Inbox, and show the authenticator QR code (`build-plan/B07_Paper.md`). Batch 8: who
-  changed what — editing sessions, Word tracked changes (`<w:ins>`/`<w:del>`), and comparing any two
-  versions at paragraph level (`build-plan/B08_Changes.md`). Batch 9: mail — many mailboxes, skipping
-  `Personal` folders and pre-start-date/newsletters, owner hide, deduplication, outward register auto-fill,
-  and working-draft-sent-outside notices (`build-plan/B09_Mail.md`). Batch 10: Microsoft Graph
-  Drive vault (`src/vault/graph.ts`) with OAuth2 token caching, upload sessions, delta recovery,
-  and sync tick endpoints (`build-plan/B10_Graph_and_sync.md`). Batch 11: one door for external AI tools
-  (`POST /mcp`), Confidential room blocking, Unchecked AI Library research notes & check button, Admin app
-  management & kill-switch, and append-only `ai_calls` audit log (`build-plan/B11_MCP.md`). Batch 12: in-app
-  AI helpers — cited "Ask the office" over non-Confidential papers/mail/registers, fingerprint-cached tag
-  suggestions when filing, and Mark Final change-note drafts (`build-plan/B12_In_app_AI.md`).
-- **Stand-in stays on laptops; Microsoft 365 is ready in code.** `VAULT=microsoft` now wires `microsoftGraphVaults`
-  when `MS_TENANT_ID`, `MS_CLIENT_ID`, `MS_CLIENT_SECRET`, and `MS_DRIVE_ID` are set in `.env`; verified locally against
-  an in-memory HTTP Graph stand-in, not yet against Sri's live tenant.
-- **Next is batch 13:** PDF text extraction, OCR hook, and legacy 3-pass import & twins.
+- **All 15 batches (0 to 14) are built and tested** in both repositories. Batches 0 to 6 in Claude Code
+  (3 Dec), 7 to 12 in Antigravity (4 Dec), 13 and 14 in Claude Code (4 Dec). See each batch's file in
+  `build-plan/` and its note in `security-notes/`.
+- **Batch 13** reads scans by OCR, PDFs, and old .doc/.xls/.ppt files with the server's own programs;
+  brings old files in from Legacy; merges exact twins. It also made the outside AI door read-only again
+  (it could file, tag and write register lines).
+- **Batch 14** adds the production build, the setup of the real office and its first admin, a year of
+  made-up data for the load measure, a search fast enough for it, and the going-live steps
+  (`deploy/GO_LIVE.md`).
+- **What has never run for real:** Microsoft 365 (tested only against a pretend Microsoft server), real
+  mailboxes, the server files in `deploy/` on a real machine. Those need Sri's Microsoft setup and a server.
+- **Sri's acts left:** review and merge the pull requests into `development` in order; cut
+  `release/1.0.0`; merge into `main`; tag `v1.0.0`; set up the server with `deploy/GO_LIVE.md`.
 
 | | `office-server` | `office-ui` |
 |---|---|---|
-| Tests (Node 20) | 722 in 62 files, all green | 299 in 17 files, all green |
-| Database | 16 migrations, 34 tables, all in `office` | — |
-| The code broken on purpose | batches 1 to 7 all caught; batch 9: 8/8, batch 10: 6/6, batch 11: 5/5, batch 12: 4/4 caught | batch 4–7 all caught; batch 9: 4/4, batch 10: 2/2, batch 11: 3/3, batch 12: 3/3 caught |
-| In a real browser | — | batch 7 walked at 390 and 1440 wide as Babu, Dr Iyer, Anand and Ms Farah |
-| Load, 1,000 made-up people | on almost no data: the register 322 / 515 ms, search 422 / 723 ms (median / 95th) | — |
+| Tests | 741 in 65 files, all green; the build is part of the check | 315 in 18 files, all green |
+| Database | 18 migrations, 34 tables, all in `office` | — |
+| Load, a year of data (20,000 papers) | search 0.24 to 0.5 s a call; register 80 ms median for 1,000 people | — |
 
 ## 2. What is in each repository
 

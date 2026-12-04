@@ -27,6 +27,8 @@ describe('who sets the scope', () => {
       'dev/bench-routes.ts',
       'dev/bench-vault.ts',
       'http/transaction.ts',
+      // The setup of a real office, run once by hand with the admin login: it makes the office itself.
+      'setup/office.ts',
       // The sign-in has no pass yet: it opens the one office this server serves, named in its settings.
       'signin/routes.ts',
     ]);
@@ -59,6 +61,8 @@ describe('who touches the roles, the history and the settings', () => {
       'access/grants.ts',
       'db/seeds/roles.ts',
       'routes/roles.ts',
+      // The setup of a real office gives its first admin the admin role, once.
+      'setup/office.ts',
     ]);
   });
 

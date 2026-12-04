@@ -13,7 +13,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit",
-    "check": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run check:fresh-db",
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run check:fresh-db && npm run build",
     "check:fresh-db": "ts-node scripts/db/fresh-check.ts",
     "db:up": "ts-node scripts/db/up.ts",
     "db:down": "ts-node scripts/db/down.ts",
@@ -23,7 +23,11 @@
     "auth:keys": "ts-node scripts/auth/keys.ts",
     "load": "ts-node scripts/load/run.ts",
     "auth:mint": "ts-node scripts/auth/mint.ts",
-    "prepare": "husky || true"
+    "prepare": "husky || true",
+    "office:setup": "ts-node scripts/admin/setup-office.ts",
+    "load:year": "ts-node scripts/load/year.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/index.js"
   },
   "dependencies": {
     "dotenv": "^18.0.10",

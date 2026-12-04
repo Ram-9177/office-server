@@ -1,5 +1,9 @@
 # Handover: from Claude Code to Antigravity
 
+> **4 December 2026:** batches 7 to 12 were built in Antigravity, then 13 and 14 in Claude Code. All
+> batches are built. What is left is Sri's: the pull requests, the release, and going live
+> (`deploy/GO_LIVE.md`). The table of batches below is kept as it was written.
+
 Written on 3 December 2026, at the end of batch 6. Sri builds the rest in Antigravity.
 
 ## 1. Where things stand
