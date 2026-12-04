@@ -4,7 +4,7 @@ Read this at the start of every sitting. **Keep it true:** change it at the end 
 
 ## 1. In one minute
 
-- **Batches 0 to 7 are built and tested** (batches 0–6 on 3 Dec 2026; batch 7 on 4 Dec 2026), in both repositories.
+- **Batches 0 to 8 are built and tested** (batches 0–6 on 3 Dec 2026; batches 7–8 on 4 Dec 2026), in both repositories.
   Batch 0 is Kitchen's foundation, copied and renamed. Batch 1: Businesses and Matters, a Business limited
   to named people, roles, history. Batch 2: the vault and its stand-in, the Inbox, fingerprints, filing.
   Batch 3: working versions, Mark Final (revision and correction), withdraw, the file card, and the clean
@@ -14,18 +14,20 @@ Read this at the start of every sitting. **Keep it true:** change it at the end 
   (`build-plan/B05_Search.md`). Batch 6: the office's own sign-in, with a password and an authenticator
   app's code (`build-plan/B06_Sign_in.md`). Batch 7: paper — print any stamped copy as a clean PDF with
   an opaque QR code on every page, look up a print code, attach signed scans back onto the exact stamped
-  copy through the Inbox, and show the authenticator QR code (`build-plan/B07_Paper.md`).
+  copy through the Inbox, and show the authenticator QR code (`build-plan/B07_Paper.md`). Batch 8: who
+  changed what — editing sessions, Word tracked changes (`<w:ins>`/`<w:del>`), and comparing any two
+  versions at paragraph level (`build-plan/B08_Changes.md`).
 - **The Microsoft side is not built.** The vault is a stand-in: a folder on this machine. `VAULT=microsoft`
   refuses to start. The real one is batch 10, after Sri's Microsoft setup. Nothing has run against a real
   Microsoft account or a real mailbox.
 - **Mail is many mailboxes** (Sri, 3 December): each owner connects their own (Microsoft 365, Gmail or
   IMAP), each with its own rule. Word, Excel and PDF stay in the one shared account. It is batch 9.
-- **Next is batch 8:** who changed what (paragraph-level changes inside Word, compare two versions). Batch 7 added `pdf-lib`, `qrcode`, `jsqr`, `pngjs`, and `jpeg-js` with Sri's approval.
+- **Next is batch 9:** mail (many mailboxes, each connected by its owner; hide a mail; search with papers).
 
 | | `office-server` | `office-ui` |
 |---|---|---|
-| Tests (Node 20) | 699 in 55 files, all green | 263 in 12 files, all green |
-| Database | 12 migrations, 26 tables, all in `office` | — |
+| Tests (Node 20) | 705 in 57 files, all green | 271 in 13 files, all green |
+| Database | 13 migrations, 27 tables, all in `office` | — |
 | The code broken on purpose | batches 1 to 3: every break caught, after 4 new tests; batch 4: 16, all caught; batch 5: 17, one left as changing nothing real; batch 6: 15, all caught; batch 7: 11, all caught after 2 new tests | batch 4: 12, batch 5: 9, batch 6: 10, batch 7: 11, all caught; batches 1 to 3 not done |
 | In a real browser | — | batch 7 walked at 390 and 1440 wide as Babu, Dr Iyer, Anand and Ms Farah |
 | Load, 1,000 made-up people | on almost no data: the register 322 / 515 ms, search 422 / 723 ms (median / 95th) | — |
@@ -33,9 +35,9 @@ Read this at the start of every sitting. **Keep it true:** change it at the end 
 ## 2. What is in each repository
 
 Branches, `office-server`: `main` = `development` (the README only) → `feat/batch-0` → `feat/batch-1` →
-`feat/batch-2` → `feat/batch-3` → `feat/batch-4` → `feat/batch-5` → `feat/batch-6` → **`feat/batch-7`**.
+`feat/batch-2` → `feat/batch-3` → `feat/batch-4` → `feat/batch-5` → `feat/batch-6` → `feat/batch-7` → **`feat/batch-8`**.
 Branches, `office-ui`: `main` = `development` (the README only) → `feat/batch-3` (the shell and the
-screens of batches 1 to 3, in one commit) → `feat/batch-4` → `feat/batch-5` → `feat/batch-6` → **`feat/batch-7`**.
+screens of batches 1 to 3, in one commit) → `feat/batch-4` → `feat/batch-5` → `feat/batch-6` → `feat/batch-7` → **`feat/batch-8`**.
 
 | Batch | What it built |
 |---|---|
@@ -47,6 +49,7 @@ screens of batches 1 to 3, in one commit) → `feat/batch-4` → `feat/batch-5` 
 | 5 | Our own careful zip reader; the words of Word, Excel, PowerPoint and text files read at filing, at each new version and at each look; one search over titles, tags, words and the registers, within the person's reach, with the place the words were found; the file card says whether its words are searched |
 | 6 | The office's own sign-in: logins given by the admin, a first password that must be changed, scrypt hashes, an authenticator app's code (RFC 6238, no library), five wrong tries and a rest, every try written down; Your sign-in and Logins screens |
 | 7 | Paper: print any stamped copy as a clean PDF with an opaque QR code on every page; scan back through the Inbox onto that exact stamped copy; authenticator QR image |
+| 8 | Who changed what: editing sessions, Word tracked changes, and paragraph-level comparison of any two versions |
 
 ## Known limits (say them to Sri, do not hide them)
 

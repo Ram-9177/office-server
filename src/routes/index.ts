@@ -1,5 +1,6 @@
 import type { RouteDefinition } from '../http/route';
 import { BUSINESS_ROUTES } from './businesses';
+import { CHANGE_ROUTES } from './changes';
 import { DOCUMENT_ROUTES } from './documents';
 import { HISTORY_ROUTES } from './history';
 import { INBOX_ROUTES } from './inbox';
@@ -28,6 +29,7 @@ export const OFFICE_ROUTES: readonly RouteDefinition[] = [
   ...INBOX_ROUTES,
   ...DOCUMENT_ROUTES,
   ...WORKING_ROUTES,
+  ...CHANGE_ROUTES,
   ...PRINT_ROUTES,
   ...REGISTER_ROUTES,
   ...SEARCH_ROUTES,

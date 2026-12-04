@@ -31,8 +31,8 @@ decisions every step shares. Each batch gets its own file here when it is built.
 | 5 | Search: text from Word, Excel and text files; one prompt over papers and registers | built |
 | 6 | The office's own sign-in: logins, passwords, sessions; people and roles screens | built |
 | 7 | Paper: print any version with a code, scan back onto that version | built (`build-plan/B07_Paper.md`) |
-| 8 | Who changed what: sessions, paragraph-level changes, compare two versions | next |
-| 9 | Mail: many mailboxes, each connected by its owner; hide a mail; search with papers | needs real mailboxes to prove |
+| 8 | Who changed what: sessions, paragraph-level changes, compare two versions | built (`build-plan/B08_Changes.md`) |
+| 9 | Mail: many mailboxes, each connected by its owner; hide a mail; search with papers | next |
 | 10 | The Microsoft vault: Graph calls, the sync every few minutes, the tick | needs the handover sheet |
 | 11 | The one API for AI tools (MCP) with sign-in for each person | |
 | 12 | AI inside the app: suggested tags, change notes, answers with sources | needs an AI key |

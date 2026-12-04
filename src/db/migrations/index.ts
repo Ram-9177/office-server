@@ -11,6 +11,7 @@ import * as registers from './20261203130000_registers';
 import * as search from './20261203140000_search';
 import * as logins from './20261203150000_logins';
 import * as paper from './20261204080000_paper';
+import * as changes from './20261204090000_changes';
 
 export interface OfficeMigration {
   /** The file's name without `.ts`: a date, a time, then what it does. Knex records it and runs in this order. */
@@ -41,6 +42,7 @@ export const MIGRATIONS: readonly OfficeMigration[] = [
   { name: '20261203140000_search', ...search },
   { name: '20261203150000_logins', ...logins },
   { name: '20261204080000_paper', ...paper },
+  { name: '20261204090000_changes', ...changes },
 ];
 
 /** How Knex is given the list above. */
