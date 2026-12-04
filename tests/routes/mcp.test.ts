@@ -78,7 +78,7 @@ describe('MCP gateway, AI governance, and research checks', () => {
     expect((raviApps.body as { apps: unknown[] }).apps).toEqual([]);
   });
 
-  it('lists only the 7 approved MCP tools, hides Confidential papers, prefixes fetch headers, and pages chunks', async () => {
+  it('lists only the 4 approved MCP tools, hides Confidential papers, prefixes fetch headers, and pages chunks', async () => {
     const listRes = await as(PERSON.babu).post('/mcp', {
       jsonrpc: '2.0',
       id: 1,
@@ -87,15 +87,7 @@ describe('MCP gateway, AI governance, and research checks', () => {
     });
     expect(listRes.status).toBe(200);
     const tools = (listRes.body as { result: { tools: { name: string }[] } }).result.tools;
-    expect(tools.map((t) => t.name)).toEqual([
-      'search',
-      'fetch',
-      'see',
-      'save_note',
-      'file_item',
-      'tag',
-      'record_submission',
-    ]);
+    expect(tools.map((t) => t.name)).toEqual(['search', 'fetch', 'see', 'save_note']);
 
     // Search sees public working doc but never confidential doc.
     const searchRes = await as(PERSON.babu).post('/mcp', {
@@ -200,6 +192,17 @@ describe('MCP gateway, AI governance, and research checks', () => {
     expect(calls.status).toBe(200);
     const callRows = (calls.body as { rows: { toolName: string; allowed: boolean }[] }).rows;
     expect(callRows.some((c) => c.toolName === 'stamp' && c.allowed === false)).toBe(true);
+
+    // An outside AI never files, tags or writes in a register: those tools do not exist.
+    for (const name of ['file_item', 'tag', 'record_submission', 'delete', 'send']) {
+      const res = await as(PERSON.babu).post('/mcp', {
+        jsonrpc: '2.0',
+        id: 7,
+        method: 'tools/call',
+        params: { appKey: 'claude-desktop', name, arguments: {} },
+      });
+      expect((res.body as { error: { code: number } }).error.code, name).toBe(-32601);
+    }
     expect(callRows.some((c) => c.toolName === 'save_note' && c.allowed === true)).toBe(true);
   });
 

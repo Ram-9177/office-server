@@ -9,7 +9,7 @@ import { makeZip, readZip, ZipError } from './zip';
  *
  * Text that was deleted with Track Changes on is not read: it is not what the paper says.
  */
-export type TextState = 'read' | 'empty' | 'no_reader' | 'too_big' | 'failed';
+export type TextState = 'read' | 'ocr' | 'empty' | 'no_reader' | 'too_big' | 'failed';
 export interface TextRead {
   state: TextState;
   text: string;

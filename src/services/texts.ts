@@ -1,4 +1,5 @@
 import type { Knex } from 'knex';
+import { canRead, HEAVY, readWithTools } from '../text/tools';
 import { extractText, MOST_BYTES, READERS, type TextState } from '../text/extract';
 import { VaultError, type Vault } from '../vault';
 import { documents, type DocumentRow } from './documents';
@@ -23,6 +24,7 @@ export const documentTexts = (tx: Knex.Transaction) =>
 /** How the reading went, in words a person reads on the file card. */
 export const TEXT_WORDS: Record<TextState, string> = {
   read: 'The words inside this file are searched.',
+  ocr: 'The words of this scan were read by OCR and are searched. OCR can misread a word.',
   empty: 'This file holds no words to search. Its title and tags are searched.',
   no_reader:
     'The words inside this kind of file are not read yet. Its title and tags are searched.',
@@ -48,12 +50,25 @@ export async function readTextOf(
   >,
   at: Date,
   bytes?: Buffer,
-): Promise<TextState> {
+  heavy = false,
+): Promise<TextState | 'waiting'> {
   const kept = await documentTexts(tx).where('document_id', paper.id).first<TextRow | undefined>();
   if (kept !== undefined && kept.fingerprint === paper.fingerprint) return kept.state;
 
+  const kind = paper.ext.toLowerCase();
+  // A PDF, a scan or an old Office file needs a program and can take a minute: inside an act it waits,
+  // and the next look or sync reads it (`heavy` is true there).
+  if (HEAVY.has(kind) && canRead(kind) && !heavy) return kept?.state ?? 'waiting';
   let read: { state: TextState; text: string };
-  if (!READERS.includes(paper.ext.toLowerCase())) read = { state: 'no_reader', text: '' };
+  if (HEAVY.has(kind) && canRead(kind)) {
+    try {
+      const got = await readWithTools(bytes ?? (await vault.read(paper.vault_item_id)), kind);
+      read = { state: got.ocr ? 'ocr' : got.state, text: got.text };
+    } catch (err) {
+      if (err instanceof VaultError) return kept?.state ?? 'failed';
+      throw err;
+    }
+  } else if (!READERS.includes(kind)) read = { state: 'no_reader', text: '' };
   else if (Number(paper.size) > MOST_BYTES) read = { state: 'too_big', text: '' };
   else {
     try {
@@ -90,6 +105,9 @@ export async function readTextOf(
  * Reads the words of the papers of an office whose file changed since its words were read, or was
  * never read: a few at a time, so that one look never takes long. Gives how many it read.
  */
+/** How many heavy files one look or one sync reads. */
+export const MOST_HEAVY_A_RUN = 3;
+
 export async function readStaleTexts(
   tx: Knex.Transaction,
   vault: Vault,
@@ -109,6 +127,15 @@ export async function readStaleTexts(
     .orderBy('documents.updated_at', 'desc')
     .limit(most)
     .select<DocumentRow[]>('documents.*');
-  for (const paper of stale) await readTextOf(tx, vault, paper, at);
-  return stale.length;
+  // A heavy file (a PDF, a scan, an old Office file) takes a program and up to a minute: a few a run.
+  let heavy = 0;
+  let read = 0;
+  for (const paper of stale) {
+    const isHeavy = HEAVY.has(paper.ext.toLowerCase()) && canRead(paper.ext);
+    if (isHeavy && heavy >= MOST_HEAVY_A_RUN) continue;
+    if (isHeavy) heavy += 1;
+    await readTextOf(tx, vault, paper, at, undefined, true);
+    read += 1;
+  }
+  return read;
 }

@@ -2,24 +2,20 @@ import type { Knex } from 'knex';
 import { z } from 'zod';
 import { Refusal } from '../http/errors';
 import type { RouteAccess } from '../http/route';
-import { arrivals, waitingArrival } from './mcp-helpers';
 import { enterBusiness, officeAsAWhole } from '../services/businesses';
 import {
   documents,
   findDocument,
   noSuchDocument,
   showDocument,
-  statusIn,
   titleTaken,
   twinInMatter,
   whereOf,
   type DocumentRow,
 } from '../services/documents';
-import { DOC_TYPE_KEYS } from '../services/kinds';
 import { findMatter, matters, refuseIfClosed } from '../services/matters';
 import { withinReach } from '../services/reach';
-import { addEntry, MODE_KEYS } from '../services/registers';
-import { indiaDay, labelOf, revisions } from '../services/revisions';
+import { labelOf, revisions } from '../services/revisions';
 import { readTextOf } from '../services/texts';
 import { refuseStateMarks } from '../services/titles';
 import type { Vault } from '../vault';
@@ -85,20 +81,6 @@ export const MCP_TOOLS = [
     name: 'save_note',
     description:
       'Save an AI research note into the Library room as an Unchecked reference paper (origin = ai, checked = false).',
-  },
-  {
-    name: 'file_item',
-    description:
-      'File an Inbox arrival into a Matter (Working, Records, or Library only; never Confidential).',
-  },
-  {
-    name: 'tag',
-    description: 'Update metadata tags on a non-Confidential paper.',
-  },
-  {
-    name: 'record_submission',
-    description:
-      'Record an outward submission entry for a stamped Final paper outside Confidential.',
   },
 ] as const;
 
@@ -294,130 +276,6 @@ export async function runMcpTool(
     if (paper === undefined) throw new Error('AI research note was not saved.');
     await readTextOf(tx, vault, paper, ctx.now, bytes);
     return showDocument(paper);
-  }
-
-  if (toolName === 'file_item') {
-    const parsed = z
-      .strictObject({
-        arrivalId: z.uuid(),
-        matterId: z.uuid(),
-        room: z.enum(['working', 'records', 'library']),
-        title: z.string().trim().min(1).max(120),
-        docType: z.enum(DOC_TYPE_KEYS),
-      })
-      .parse(rawArgs);
-    const { matter, business } = await findMatter(tx, parsed.matterId);
-    enterBusiness(ctx.access, business);
-    refuseIfClosed(business);
-    refuseStateMarks(parsed.title);
-    const whole = ctx.access.reachIn(ctx.campusId).open;
-    const arrival = await waitingArrival(tx, parsed.arrivalId, ctx.campusId, ctx.userId, whole);
-    if ((await twinInMatter(tx, matter.id, parsed.title, arrival.ext)) !== undefined) {
-      throw titleTaken(parsed.title);
-    }
-    const moved = await vault.copy(
-      arrival.vault_item_id,
-      whereOf(parsed.room, business, matter, parsed.title, arrival.ext),
-      { withHistory: true },
-      ctx.now,
-    );
-    await vault.remove(arrival.vault_item_id);
-    const [paper] = await documents(tx)
-      .insert({
-        org_id: ctx.orgId,
-        campus_id: ctx.campusId,
-        business_id: business.id,
-        matter_id: matter.id,
-        room: parsed.room,
-        title: parsed.title,
-        ext: arrival.ext,
-        doc_type: parsed.docType,
-        status: statusIn(parsed.room),
-        origin: arrival.source,
-        checked: true,
-        vault_item_id: moved.itemId,
-        fingerprint: moved.fingerprint,
-        size: moved.size,
-        created_by: ctx.userId,
-      })
-      .returning<DocumentRow[]>('*');
-    if (paper === undefined) throw new Error('Paper was not saved from MCP.');
-    await arrivals(tx).where('id', arrival.id).update({
-      state: 'filed',
-      document_id: paper.id,
-      handled_at: ctx.now,
-      handled_by: ctx.userId,
-      updated_at: tx.fn.now(),
-    });
-    await readTextOf(tx, vault, paper, ctx.now);
-    return showDocument(paper);
-  }
-
-  if (toolName === 'tag') {
-    const parsed = z
-      .strictObject({
-        documentId: z.uuid(),
-        party: z.string().max(120).nullable().optional(),
-        summary: z.string().max(500).nullable().optional(),
-      })
-      .parse(rawArgs);
-    const doc = await findDocument(tx, parsed.documentId);
-    const { business } = await findMatter(tx, doc.matter_id);
-    enterBusiness(ctx.access, business);
-    if (doc.room === 'confidential') throw noSuchDocument();
-    const [updated] = await documents(tx)
-      .where('id', doc.id)
-      .update({
-        ...(parsed.party === undefined ? {} : { party: parsed.party }),
-        ...(parsed.summary === undefined ? {} : { summary: parsed.summary }),
-        updated_at: tx.fn.now(),
-      })
-      .returning<DocumentRow[]>('*');
-    return updated === undefined ? showDocument(doc) : showDocument(updated);
-  }
-
-  if (toolName === 'record_submission') {
-    const parsed = z
-      .strictObject({
-        documentId: z.uuid(),
-        party: z.string().min(2).max(120),
-        mode: z.enum(MODE_KEYS),
-        entryDate: z.iso.date(),
-      })
-      .parse(rawArgs);
-    const doc = await findDocument(tx, parsed.documentId);
-    const { business } = await findMatter(tx, doc.matter_id);
-    enterBusiness(ctx.access, business);
-    if (doc.room === 'confidential') throw noSuchDocument();
-    if (doc.current_revision === null) {
-      throw new Refusal(
-        409,
-        'NOT_FINAL',
-        'Only a stamped Final paper can be recorded as sent out.',
-      );
-    }
-    const entry = await addEntry(tx, {
-      orgId: ctx.orgId,
-      campusId: ctx.campusId,
-      businessId: business.id,
-      direction: 'outward',
-      entryDate: parsed.entryDate,
-      party: parsed.party,
-      subject: doc.title,
-      mode: parsed.mode,
-      theirRef: null,
-      takenBy: null,
-      proof: null,
-      dueDate: null,
-      keptAt: null,
-      documentId: doc.id,
-      revisionId: doc.current_revision,
-      confidential: false,
-      by: ctx.userId,
-      at: ctx.now,
-      today: indiaDay(ctx.now),
-    });
-    return { entryId: entry.id, number: entry.number };
   }
 
   void officeAsAWhole;

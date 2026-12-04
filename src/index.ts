@@ -12,6 +12,7 @@ import { connectAsAdmin, connectAsApp } from './db/knex';
 import { CAMPUS, ORG } from './db/seeds/people-and-structure';
 import { devPartsFor } from './dev/routes';
 import type { SignInParts } from './signin/routes';
+import { findTextTools, useTextTools } from './text/tools';
 
 /** The vault this server runs with: stand-in folder on a laptop, or Microsoft Graph SharePoint library in production. */
 function vaultFor(config: Config): Vaults {
@@ -65,6 +66,17 @@ function main(): void {
     parts.clock = parts.dev?.bench?.bench.clock;
     // The office's own sign-in: from its settings; on a laptop, with the practice key, for the Head Office.
     parts.signIn = signInFor(config, parts.dev?.privateKey);
+    // OCR and old Office files: the programs this machine has (Tesseract, Poppler, LibreOffice).
+    // Missing ones are simply not used: those files are then found by their title and tags.
+    void findTextTools().then((tools) => {
+      useTextTools(tools);
+      const has = Object.entries(tools)
+        .filter(([key, value]) => key !== 'languages' && value !== undefined)
+        .map(([key]) => key);
+      console.log(
+        `Reading files with: ${has.join(', ') || 'no programs'}; OCR languages: ${tools.languages.join(', ') || 'none'}.`,
+      );
+    });
   } catch (err) {
     if (err instanceof ConfigError) {
       console.error(err.message);

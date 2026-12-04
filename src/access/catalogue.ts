@@ -192,6 +192,7 @@ export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
     'office.ai.manage': 'Allow or block external AI apps and switch off connections',
     'office.research.check': 'Mark AI-saved Library research notes as checked',
     'office.login.manage': 'Give a login, reset it, unlock it or switch it off',
+    'office.legacy.manage': 'Bring old files in, and merge papers that are exact twins',
   },
   roles: {
     staff: { label: 'Office staff', permissions: staffWork },
@@ -207,6 +208,7 @@ export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
         'office.draft.deleteany',
         'office.revision.withdrawany',
         'office.register.strike',
+        'office.legacy.manage',
       ],
     },
     // The admin runs the system and does not read the papers: no document permission is ever added here.
