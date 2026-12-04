@@ -92,6 +92,9 @@ describe('where things live', () => {
         'prints',
         'print_scans',
         'edit_sessions',
+        'mailboxes',
+        'mail_messages',
+        'mail_notices',
       ].sort(),
     );
   });

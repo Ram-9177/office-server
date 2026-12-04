@@ -134,6 +134,9 @@ const staffWork = [
   'office.register.add',
   'office.submission.record',
   'office.search.use',
+  'office.mail.connect',
+  'office.mail.view',
+  'office.mail.hide',
 ];
 
 /**
@@ -177,6 +180,10 @@ export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
     'office.register.strike': 'Strike any line of a register',
     'office.submission.record': 'Record where a final went',
     'office.search.use': 'Search the papers and the registers open to you',
+    'office.mail.connect': 'Connect or disconnect your own mailbox',
+    'office.mail.view': 'Search and read accessible office mail',
+    'office.mail.hide': 'Hide a mail from shared office search',
+    'office.mail.chairman': 'Read mail from the Chairman mailbox',
     'office.login.manage': 'Give a login, reset it, unlock it or switch it off',
   },
   roles: {
@@ -220,6 +227,10 @@ export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
         'office.confidential.open',
         'office.register.view',
         'office.search.use',
+        'office.mail.connect',
+        'office.mail.view',
+        'office.mail.hide',
+        'office.mail.chairman',
       ],
     },
     // A trust, not a post: it opens the Confidential room wherever the person's other roles reach.
@@ -227,6 +238,9 @@ export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
       label: 'Confidential room',
       permissions: [...enter, 'office.confidential.open'],
     },
-    chairman_mail_reader: { label: "Chairman's mailbox", permissions: enter },
+    chairman_mail_reader: {
+      label: "Chairman's mailbox",
+      permissions: [...enter, 'office.mail.view', 'office.mail.chairman'],
+    },
   },
 });

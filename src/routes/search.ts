@@ -1,7 +1,14 @@
 import { z } from 'zod';
 import { input, paged } from '../http/input';
 import { route, type RouteDefinition } from '../http/route';
-import { businesses, placeOfBusiness, tidy, type BusinessRow } from '../services/businesses';
+import {
+  businesses,
+  officeAsAWhole,
+  placeOfBusiness,
+  tidy,
+  type BusinessRow,
+} from '../services/businesses';
+import { mailMessages, showMail, type MailMessageRow } from '../mail';
 import { DOC_TYPES } from '../services/kinds';
 import { pageOf, withinReach } from '../services/reach';
 import { registerEntries, showEntry, type RegisterRow } from '../services/registers';
@@ -161,6 +168,27 @@ export const SEARCH_ROUTES: RouteDefinition[] = [
         ],
       );
 
+      // Matching emails the caller may read (hiding Personal, hidden emails, and Chairman-only mail unless trusted).
+      const seesChairmanMail = access.may('office.mail.chairman', officeAsAWhole(user.campusId));
+      const mailQuery = mailMessages(tx)
+        .where('campus_id', user.campusId)
+        .whereNull('hidden_at')
+        .andWhere((vis) => {
+          void vis.where('visibility', 'office');
+          if (seesChairmanMail) void vis.orWhere('visibility', 'chairman');
+          void vis.orWhereRaw('owner_ids @> ?::jsonb', [JSON.stringify([user.userId])]);
+        })
+        .andWhere((any) => {
+          void any
+            .whereRaw(`tsv @@ ${asked}`, [query.q])
+            .orWhereILike('subject', like)
+            .orWhereILike('sender', like);
+        });
+      const inMail = await pageOf<MailMessageRow>(mailQuery, { page: 1, pageSize: 5 }, [
+        { column: 'sent_at', order: 'desc' },
+        { column: 'id', order: 'asc' },
+      ]);
+
       return {
         status: 200,
         body: {
@@ -186,6 +214,7 @@ export const SEARCH_ROUTES: RouteDefinition[] = [
             updatedAt: row.updated_at.toISOString(),
           })),
           register: { total: inRegister.total, rows: inRegister.rows.map(showEntry) },
+          mail: { total: inMail.total, rows: inMail.rows.map(showMail) },
         },
       };
     },
