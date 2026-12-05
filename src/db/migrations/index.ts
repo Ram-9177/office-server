@@ -17,6 +17,7 @@ import * as mcp from './20261204110000_mcp';
 import * as aiCache from './20261204120000_ai_cache';
 import * as oldFiles from './20261204130000_old_files';
 import * as searchSpeed from './20261204140000_search_speed';
+import * as peopleInTheApp from './20261205090000_people_in_the_app';
 
 export interface OfficeMigration {
   /** The file's name without `.ts`: a date, a time, then what it does. Knex records it and runs in this order. */
@@ -53,6 +54,7 @@ export const MIGRATIONS: readonly OfficeMigration[] = [
   { name: '20261204120000_ai_cache', ...aiCache },
   { name: '20261204130000_old_files', ...oldFiles },
   { name: '20261204140000_search_speed', ...searchSpeed },
+  { name: '20261205090000_people_in_the_app', ...peopleInTheApp },
 ];
 
 /** How Knex is given the list above. */

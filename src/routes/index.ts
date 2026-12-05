@@ -12,6 +12,7 @@ import { MAIL_ROUTES } from './mail';
 import { MCP_ROUTES } from './mcp';
 import { MATTER_ROUTES } from './matters';
 import { me } from './me';
+import { PEOPLE_ROUTES } from './people';
 import { PRINT_ROUTES } from './prints';
 import { REGISTER_ROUTES } from './register';
 import { ROLE_ROUTES } from './roles';
@@ -42,6 +43,7 @@ export const OFFICE_ROUTES: readonly RouteDefinition[] = [
   ...AI_ROUTES,
   ...SEARCH_ROUTES,
   ...SYNC_ROUTES,
+  ...PEOPLE_ROUTES,
   ...ROLE_ROUTES,
   ...LOGIN_ROUTES,
   ...LEGACY_ROUTES,

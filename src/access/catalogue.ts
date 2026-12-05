@@ -192,6 +192,7 @@ export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
     'office.ai.manage': 'Allow or block external AI apps and switch off connections',
     'office.research.check': 'Mark AI-saved Library research notes as checked',
     'office.login.manage': 'Give a login, reset it, unlock it or switch it off',
+    'office.person.manage': 'Add a person, change their details, or mark them as left',
     'office.legacy.manage': 'Bring old files in, and merge papers that are exact twins',
   },
   roles: {
@@ -224,6 +225,7 @@ export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
         'office.ai.view',
         'office.ai.manage',
         'office.login.manage',
+        'office.person.manage',
       ],
     },
     // The Chairman has nothing to click. His role lets him look, everywhere.
