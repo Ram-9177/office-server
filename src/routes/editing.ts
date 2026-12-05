@@ -7,6 +7,7 @@ import { enterBusiness, findBusiness } from '../services/businesses';
 import { findDocument, maySee, noSuchDocument } from '../services/documents';
 import { OFFICE_SETTINGS, SETTING_DEFAULTS, readSetting } from '../services/settings';
 import { lockPaper } from './working';
+import { leave, sayHere, whoIsHere } from '../services/presence';
 
 /**
  * Who is working on a paper now, and the note each leaves when they finish (Batch 17, Sri: "when they
@@ -69,9 +70,38 @@ export const EDITING_ROUTES: RouteDefinition[] = [
       const rows = open.filter((each) =>
         seen.has(each.user_id) ? false : (seen.add(each.user_id), true),
       );
+      // Who was on it before, and what they said when they finished: the newest three notes.
+      const notes = await editNotes(tx)
+        .join('edit_sessions', 'edit_sessions.id', 'edit_notes.session_id')
+        .leftJoin('shadow_users', 'shadow_users.id', 'edit_notes.user_id')
+        .where('edit_notes.document_id', paper.id)
+        .orderBy('edit_notes.closed_at', 'desc')
+        .limit(3)
+        .select<
+          {
+            user_id: string;
+            name: string | null;
+            role: string | null;
+            note: string;
+            closed_at: Date;
+          }[]
+        >(
+          'edit_notes.user_id',
+          'shadow_users.display_name as name',
+          'edit_sessions.role',
+          'edit_notes.note',
+          'edit_notes.closed_at',
+        );
       return {
         status: 200,
         body: {
+          notes: notes.map((each) => ({
+            name: each.name ?? 'A person who has left',
+            role: each.role ? (OFFICE_CATALOGUE.labelOf(each.role) ?? each.role) : null,
+            note: each.note,
+            at: each.closed_at.toISOString(),
+            mine: each.user_id === user.userId,
+          })),
           rows: rows.map((each) => ({
             sessionId: each.id,
             name: each.name ?? 'A person who has left',
@@ -134,6 +164,63 @@ export const EDITING_ROUTES: RouteDefinition[] = [
         change: { editClosed: { sessionId: newest.id, note: body.note } },
       });
       return { status: 201, body: null };
+    },
+  }),
+
+  // Live presence (Batch 17, E3): "I am here, on this paragraph"; the answer is everyone else here.
+  route({
+    method: 'post',
+    path: '/documents/:id/here',
+    permission: 'office.document.view',
+    // An act that writes nothing: where a person is reading is a glance, never a record.
+    kind: 'act',
+    input: {
+      params: z.object({ id: input.id() }),
+      body: z.strictObject({
+        paragraph: z.number().int().min(0).max(100_000).nullable(),
+        mode: z.enum(['reading', 'editing']),
+        gone: z.boolean().optional(),
+      }),
+    },
+    async work({ tx, user, now, params, body, access, actingAt, unchanged }) {
+      const paper = await findDocument(tx, params.id);
+      const business = await findBusiness(tx, paper.business_id);
+      const place = enterBusiness(access, business);
+      if (!maySee(access, paper, business)) throw noSuchDocument();
+      unchanged();
+      if (body.gone === true) {
+        leave(paper.campus_id, paper.id, user.userId);
+        return { status: 200, body: { others: [] } };
+      }
+      const grant = actingAt(place);
+      const name =
+        (
+          await tx
+            .withSchema('office')
+            .table('shadow_users')
+            .where('id', user.userId)
+            .first<{ display_name: string } | undefined>('display_name')
+        )?.display_name ?? 'Someone';
+      sayHere(paper.campus_id, paper.id, {
+        userId: user.userId,
+        name,
+        role: OFFICE_CATALOGUE.labelOf(grant.role) ?? grant.role,
+        paragraph: body.paragraph,
+        mode: body.mode,
+        at: now.getTime(),
+      });
+      return {
+        status: 200,
+        body: {
+          others: whoIsHere(paper.campus_id, paper.id, user.userId, now.getTime()).map((each) => ({
+            name: each.name,
+            role: each.role,
+            paragraph: each.paragraph,
+            mode: each.mode,
+            since: new Date(each.at).toISOString(),
+          })),
+        },
+      };
     },
   }),
 ];

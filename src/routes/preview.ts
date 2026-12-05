@@ -8,7 +8,8 @@ import { addVersion, documents, findDocument, maySee, noSuchDocument } from '../
 import { previewOf } from '../services/preview';
 import { catchUp } from '../services/revisions';
 import { OFFICE_SETTINGS, SETTING_DEFAULTS, readSetting } from '../services/settings';
-import { cleanFile, cleanPdf, pdfOfFile } from '../text/clean';
+import { acceptAllWordChanges, cleanFile, cleanPdf, pdfOfFile } from '../text/clean';
+import { readingsOf } from '../text/diff';
 import { editWordParagraph, ParagraphMoved } from '../text/word-edit';
 import { safeName } from '../vault';
 import { runtimeAi } from './ai';
@@ -61,7 +62,7 @@ export const PREVIEW_ROUTES: RouteDefinition[] = [
       const business = await findBusiness(tx, paper.business_id);
       enterBusiness(access, business);
       if (!maySee(access, paper, business)) throw noSuchDocument();
-      // The exact look is the paper as it would print: changes accepted, no comment, no saved name. The
+      // The exact look is the paper as it goes out: open suggestions left out, no comment, no saved name. The
       // tags are in the tagged view; a printer reached from here never gets the office's own marks.
       const made = await pdfOfFile(
         await cleanFile(await vault.read(paper.vault_item_id), paper.ext),
@@ -172,6 +173,74 @@ export const PREVIEW_ROUTES: RouteDefinition[] = [
         },
       });
       return { status: 201, body: { version: version.n } };
+    },
+  }),
+
+  // Accept every open suggestion (Batch 17, E2): only then do they go out. The person's own choice.
+  route({
+    method: 'post',
+    path: '/documents/:id/accept-changes',
+    permission: 'office.document.edit',
+    kind: 'act',
+    input: {
+      params: z.object({ id: input.id() }),
+      body: z.strictObject({
+        // The number the person saw: if more came in since, they look again first.
+        seen: z.number().int().min(1).max(100_000),
+      }),
+    },
+    async work({ tx, user, now, params, body, access, record, vault, actingAt }) {
+      const held = await lockPaper(tx, params.id, access);
+      if (held.paper.room !== 'working') {
+        throw new Refusal(409, 'NOT_A_WORKING_PAPER', 'Only a working paper can be changed.');
+      }
+      refuseIfReadOnly(held.business, held.matter);
+      if (held.paper.ext.toLowerCase() !== 'docx') {
+        throw new Refusal(409, 'WORD_ONLY', 'Only a Word paper holds suggestions to accept.');
+      }
+      const { paper } = await catchUp(tx, vault, held.paper);
+      const bytes = await vault.read(paper.vault_item_id);
+      const open = readingsOf(bytes, 'docx').open;
+      if (open === 0) {
+        throw new Refusal(409, 'NOTHING_OPEN', 'There is no suggestion waiting in this paper.');
+      }
+      if (open !== body.seen) {
+        throw new Refusal(
+          409,
+          'PAPER_CHANGED',
+          `The paper now holds ${open} suggestions, not ${body.seen}. Look at them again, then accept.`,
+        );
+      }
+      const grant = actingAt(held.place);
+      const saved = await vault.save(paper.vault_item_id, acceptAllWordChanges(bytes), now);
+      const version = await addVersion(
+        tx,
+        paper,
+        {
+          versionId: saved.versionId,
+          fingerprint: saved.fingerprint,
+          size: saved.size,
+          savedAt: now,
+        },
+        user.userId,
+        `Accepted ${open} suggestion${open === 1 ? '' : 's'}`,
+        { how: 'app', role: grant.role, assignmentId: grant.assignmentId },
+      );
+      await documents(tx)
+        .where('id', paper.id)
+        .update({ fingerprint: saved.fingerprint, size: saved.size, updated_at: tx.fn.now() });
+      await record({
+        place: held.place,
+        recordType: 'document',
+        recordId: paper.id,
+        change: {
+          accepted: { suggestions: open },
+          version: version.n,
+          before: { fingerprint: paper.fingerprint },
+          after: { fingerprint: saved.fingerprint },
+        },
+      });
+      return { status: 201, body: { version: version.n, accepted: open } };
     },
   }),
 

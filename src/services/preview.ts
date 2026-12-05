@@ -1,6 +1,6 @@
 import type { Knex } from 'knex';
 import { OFFICE_CATALOGUE } from '../access';
-import { diffParagraphs, paragraphsOf } from '../text/diff';
+import { diffParagraphs, readingsOf } from '../text/diff';
 import { READERS } from '../text/extract';
 import { VaultError, type Vault } from '../vault';
 import type { DocumentRow } from './documents';
@@ -41,6 +41,10 @@ export interface Preview {
   /** Removed paragraphs are shown from this version on: the one the current Final was made from. */
   sinceVersion: number | null;
   versions: number;
+  /** The newest version as it goes out: suggestions nobody accepted left out (Batch 17). */
+  outside: string[];
+  /** How many suggestions in the newest version are still open; they do not go out until accepted. */
+  openChanges: number;
   /** What each version says, newest first, where it has been summarised (Batch 17). */
   summaries: { version: number; summary: string; tag: Tag }[];
   paragraphs: PreviewParagraph[];
@@ -56,6 +60,10 @@ interface VersionLine {
   saved_by_name: string | null;
   body: string | null;
   summary: string | null;
+  /** Kept by the heartbeat (Batch 17): how the version reads inside, as it goes out, and its open suggestions. */
+  paragraphs: string[] | null;
+  outside: string[] | null;
+  open_changes: number | null;
 }
 
 /** The most versions the preview walks: older ones count as the first. */
@@ -83,6 +91,8 @@ export async function previewOf(
       kind: kind === 'pdf' ? 'exact_only' : 'none',
       sinceVersion: null,
       versions: 0,
+      outside: [],
+      openChanges: 0,
       summaries: [],
       paragraphs: [],
     };
@@ -105,10 +115,21 @@ export async function previewOf(
       'shadow_users.display_name as saved_by_name',
       'version_texts.body',
       'version_texts.summary',
+      'version_texts.paragraphs',
+      'version_texts.outside',
+      'version_texts.open_changes',
     );
   const lines = all.reverse();
   if (lines.length === 0)
-    return { kind: 'none', sinceVersion: null, versions: 0, summaries: [], paragraphs: [] };
+    return {
+      kind: 'none',
+      sinceVersion: null,
+      versions: 0,
+      outside: [],
+      openChanges: 0,
+      summaries: [],
+      paragraphs: [],
+    };
 
   // Removed paragraphs are shown since the version the current Final was made from (else since the first).
   const since = await tx
@@ -125,8 +146,12 @@ export async function previewOf(
   const sinceVersion = since?.n ?? null;
 
   let entries: PreviewParagraph[] = [];
+  // Every version's words at once: kept ones from the database, the rest read side by side.
+  const readings = await Promise.all(
+    lines.map((version) => readingsOfVersion(vault, paper, version)),
+  );
   for (const [i, version] of lines.entries()) {
-    const words = await paragraphsOfVersion(vault, paper, version);
+    const words = readings.at(i)?.inside ?? [];
     const tag = tagOf(version);
     if (i === 0) {
       entries = words.map((text) => ({
@@ -195,26 +220,43 @@ export async function previewOf(
     .reverse()
     .filter((v): v is VersionLine & { summary: string } => v.summary !== null && v.summary !== '')
     .map((v) => ({ version: v.n, summary: v.summary, tag: tagOf(v) }));
-  return { kind: 'tagged', sinceVersion, versions: lines.length, summaries, paragraphs: entries };
+  const newest = readings.at(-1);
+  return {
+    kind: 'tagged',
+    sinceVersion,
+    versions: lines.length,
+    outside: newest?.outside ?? [],
+    openChanges: newest?.open ?? 0,
+    summaries,
+    paragraphs: entries,
+  };
 }
 
-async function paragraphsOfVersion(
+async function readingsOfVersion(
   vault: Vault,
   paper: Pick<DocumentRow, 'ext' | 'vault_item_id'>,
   version: VersionLine,
-): Promise<string[]> {
-  if (paper.ext.toLowerCase() !== 'docx' && version.body !== null) {
-    return version.body
+): Promise<{ inside: string[]; outside: string[]; open: number }> {
+  if (version.paragraphs !== null && version.outside !== null) {
+    return {
+      inside: version.paragraphs,
+      outside: version.outside,
+      open: version.open_changes ?? 0,
+    };
+  }
+  const fromBody = () => {
+    const words = (version.body ?? '')
       .split(/\n+/)
       .map((line) => line.trim())
       .filter((line) => line !== '');
-  }
+    return { inside: words, outside: words, open: 0 };
+  };
+  if (paper.ext.toLowerCase() !== 'docx' && version.body !== null) return fromBody();
   try {
-    return paragraphsOf(await vault.read(paper.vault_item_id, version.vault_version_id), paper.ext);
+    return readingsOf(await vault.read(paper.vault_item_id, version.vault_version_id), paper.ext);
   } catch (err) {
-    if (err instanceof VaultError)
-      return version.body?.split(/\n+/).filter((l) => l.trim() !== '') ?? [];
-    return [];
+    if (err instanceof VaultError) return fromBody();
+    return { inside: [], outside: [], open: 0 };
   }
 }
 

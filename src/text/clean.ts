@@ -8,8 +8,10 @@ import { makeZip, readZip, ZipError } from './zip';
 
 /**
  * A clean copy for outside (Batch 17, law 7): what leaves the office carries the paper's words and
- * nothing of the office's own. Word's tracked changes are accepted (deleted words gone, added words
- * kept as plain text) and its comments removed; Word, Excel and PowerPoint lose the names saved inside
+ * nothing of the office's own. Word's tracked changes that nobody has accepted are left out (Sri, 5
+ * Dec: "not agreed, won't add it; it is the user's choice only"): added words go, deleted words come
+ * back, so the copy says what the paper said before the suggestions. To send them, a person accepts
+ * them first, in Word or with "Accept them" in the app. Its comments are removed; Word, Excel and PowerPoint lose the names saved inside
  * them (author, last saved by, company, manager), the revision count and custom properties; a PDF loses
  * its author, creator, producer, title and comment notes. The stored file is never touched: this works
  * on a copy of its bytes.
@@ -41,7 +43,7 @@ export function cleanOfficeFile(bytes: Buffer): Buffer {
     else if (lower === 'docprops/app.xml') out[name] = cleanApp(content.toString('utf8'));
     else if (lower === 'docprops/custom.xml') out[name] = EMPTY_PROPS;
     else if (/^word\/(document|header\d*|footer\d*|footnotes|endnotes)\.xml$/.test(lower)) {
-      out[name] = acceptWordChanges(content.toString('utf8'));
+      out[name] = rejectWordChanges(content.toString('utf8'));
     } else if (/^word\/comments(extended|ids|extensible)?\.xml$/.test(lower)) {
       out[name] = emptyRoot(content.toString('utf8'));
     } else if (lower === 'word/people.xml') out[name] = emptyRoot(content.toString('utf8'));
@@ -106,6 +108,63 @@ export function acceptWordChanges(xml: string): string {
       )
       .replace(/<w:commentReference\b[^>]*\/>/g, '')
   );
+}
+
+/**
+ * Rejects every tracked change of a Word part: what was suggested and never accepted is left out.
+ * Inserted and moved-to text goes; deleted and moved-away text comes back as ordinary text; a
+ * formatting change keeps the form the paper shows now (only its record goes); comment marks go.
+ */
+export function rejectWordChanges(xml: string): string {
+  return stripCommentsAndRanges(
+    xml
+      // A whole inserted or moved-to run, with its text.
+      .replace(/<w:(ins|moveTo)\b[^>]*?(?<!\/)>[\s\S]*?<\/w:\1>/g, '')
+      // A mark on a paragraph or row that it was added, deleted or moved: the mark only.
+      .replace(/<w:(ins|del|moveFrom|moveTo)\b[^>]*\/>/g, '')
+      // Deleted or moved-away text: kept, unwrapped, as ordinary text.
+      .replace(/<w:(del|moveFrom)\b[^>]*>/g, '')
+      .replace(/<\/w:(del|moveFrom)>/g, '')
+      .replace(/<w:delText\b/g, '<w:t')
+      .replace(/<\/w:delText>/g, '</w:t>')
+      .replace(/<w:delInstrText\b/g, '<w:instrText')
+      .replace(/<\/w:delInstrText>/g, '</w:instrText>')
+      .replace(/<w:(\w+)Change\b[^>]*?(?<!\/)>[\s\S]*?<\/w:\1Change>/g, '')
+      .replace(/<w:\w+Change\b[^>]*\/>/g, ''),
+  );
+}
+
+function stripCommentsAndRanges(xml: string): string {
+  return xml
+    .replace(
+      /<w:(moveFromRangeStart|moveFromRangeEnd|moveToRangeStart|moveToRangeEnd)\b[^>]*\/>/g,
+      '',
+    )
+    .replace(/<w:(commentRangeStart|commentRangeEnd)\b[^>]*\/>/g, '')
+    .replace(
+      /<w:r\b[^>]*>(?:(?!<\/w:r>)[\s\S])*?<w:commentReference\b[^>]*\/>(?:(?!<\/w:r>)[\s\S])*?<\/w:r>/g,
+      '',
+    )
+    .replace(/<w:commentReference\b[^>]*\/>/g, '');
+}
+
+/** How many suggestions in a Word part are still waiting to be accepted. */
+export function openWordChanges(xml: string): number {
+  return [...xml.matchAll(/<w:(ins|del|moveFrom|moveTo)\b[^>]*?(?<!\/)>/g)].length;
+}
+
+/** Accepts every suggestion of a Word file: what a person does with "Accept them". */
+export function acceptAllWordChanges(bytes: Buffer): Buffer {
+  const parts = readZip(bytes, () => true);
+  const out: Record<string, Buffer | string> = {};
+  for (const [name, content] of parts) {
+    out[name] = /^word\/(document|header\d*|footer\d*|footnotes|endnotes)\.xml$/.test(
+      name.toLowerCase(),
+    )
+      ? acceptWordChanges(content.toString('utf8'))
+      : content;
+  }
+  return makeZip(out);
 }
 
 /** The part keeps its root element and its namespaces, with nothing inside. */

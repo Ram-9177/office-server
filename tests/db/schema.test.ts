@@ -108,6 +108,8 @@ describe('where things live', () => {
         'letterheads',
         // The note a person leaves when they finish editing (Batch 17).
         'edit_notes',
+        // Every mail sent or tried for a paper (Batch 17).
+        'mail_sends',
       ].sort(),
     );
   });

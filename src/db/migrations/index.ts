@@ -22,6 +22,7 @@ import * as setupInTheApp from './20261205120000_setup_in_the_app';
 import * as fileHistoryAndTexts from './20261205140000_file_history_and_texts';
 import * as letterheadsAndShares from './20261205160000_letterheads_and_shares';
 import * as flowAndEditNotes from './20261205180000_flow_and_edit_notes';
+import * as readingAndMailLog from './20261205220000_reading_and_mail_log';
 
 export interface OfficeMigration {
   /** The file's name without `.ts`: a date, a time, then what it does. Knex records it and runs in this order. */
@@ -63,6 +64,7 @@ export const MIGRATIONS: readonly OfficeMigration[] = [
   { name: '20261205140000_file_history_and_texts', ...fileHistoryAndTexts },
   { name: '20261205160000_letterheads_and_shares', ...letterheadsAndShares },
   { name: '20261205180000_flow_and_edit_notes', ...flowAndEditNotes },
+  { name: '20261205220000_reading_and_mail_log', ...readingAndMailLog },
 ];
 
 /** How Knex is given the list above. */

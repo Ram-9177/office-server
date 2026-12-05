@@ -7,11 +7,13 @@ import { OFFICE_SETTINGS, SETTING_DEFAULTS, readSetting } from './settings';
 /**
  * Whose save is it? (Batch 17, Sri: "edited by account user name should come".)
  *
- * A version that Word saved is given, in this order:
- * 1. to the person who pressed "Open in Word" for this paper in the app, with the role they opened it
- *    as, when the save came within `edit.visit_hours` of that;
- * 2. else to the person whose work mail is the Microsoft account Word saved under, with their role when
- *    they hold exactly one on that day (several: "role not chosen", never a guess);
+ * A version that Word saved is given, in this order (Sri, 5 Dec: "as accurate as can be"):
+ * 1. to the person whose own work mail is the Microsoft account Word saved under: a named account is
+ *    the surest sign of who typed. Their role is the one they opened the paper as, when they did within
+ *    `edit.visit_hours`; else the one role they hold that day (several: "role not chosen");
+ * 2. else, for a save from a shared account, to the person who pressed "Open in Word" for this paper
+ *    most recently within `edit.visit_hours`, with the role they opened it as, unless they had already
+ *    finished with a closing note before the save: a closed session claims nothing after it;
  * 3. else to nobody: the account's own name is kept, and the screen says the app does not know them.
  * The Microsoft account is kept in every case, so the line can say "saved in Word by …".
  */
@@ -41,23 +43,32 @@ export async function attributeWordSave(
       file.savedAt,
     )) ?? SETTING_DEFAULTS['edit.visit_hours'];
 
-  const session = await tx
-    .withSchema('office')
-    .table('edit_sessions')
-    .where({ campus_id: paper.campus_id, document_id: paper.id })
-    .andWhere('opened_at', '<=', file.savedAt)
-    .andWhere('opened_at', '>', new Date(file.savedAt.getTime() - hours * 3_600_000))
-    .orderBy('opened_at', 'desc')
-    .first<SessionRow | undefined>('user_id', 'assignment_id', 'role', 'opened_at');
-  if (session !== undefined) {
-    return {
-      how: 'word',
-      savedBy: session.user_id,
-      role: session.role,
-      assignmentId: session.assignment_id,
-      wordAccount: account,
-    };
-  }
+  const sessions = (userId?: string) =>
+    tx
+      .withSchema('office')
+      .table('edit_sessions')
+      .leftJoin('edit_notes', 'edit_notes.session_id', 'edit_sessions.id')
+      .where({ 'edit_sessions.campus_id': paper.campus_id, 'edit_sessions.document_id': paper.id })
+      .modify((q) => {
+        if (userId !== undefined) void q.where('edit_sessions.user_id', userId);
+      })
+      .andWhere('edit_sessions.opened_at', '<=', file.savedAt)
+      .andWhere(
+        'edit_sessions.opened_at',
+        '>',
+        new Date(file.savedAt.getTime() - hours * 3_600_000),
+      )
+      // A session its person closed with a note before this save claims nothing.
+      .andWhere((open) => {
+        void open.whereNull('edit_notes.id').orWhere('edit_notes.closed_at', '>', file.savedAt);
+      })
+      .orderBy('edit_sessions.opened_at', 'desc')
+      .first<SessionRow | undefined>(
+        'edit_sessions.user_id',
+        'edit_sessions.assignment_id',
+        'edit_sessions.role',
+        'edit_sessions.opened_at',
+      );
 
   const email = file.savedBy?.email ?? null;
   if (email !== null && email.includes('@')) {
@@ -68,6 +79,16 @@ export async function attributeWordSave(
       .whereRaw('lower(email) = lower(?)', [email])
       .first<{ id: string } | undefined>('id');
     if (person !== undefined) {
+      const own = await sessions(person.id);
+      if (own !== undefined) {
+        return {
+          how: 'word',
+          savedBy: person.id,
+          role: own.role,
+          assignmentId: own.assignment_id,
+          wordAccount: account,
+        };
+      }
       const live = (await liveGrants(tx, person.id, file.savedAt)).filter(
         (grant) => grant.campusId === paper.campus_id,
       );
@@ -80,6 +101,17 @@ export async function attributeWordSave(
         wordAccount: account,
       };
     }
+  }
+
+  const session = await sessions();
+  if (session !== undefined) {
+    return {
+      how: 'word',
+      savedBy: session.user_id,
+      role: session.role,
+      assignmentId: session.assignment_id,
+      wordAccount: account,
+    };
   }
   return { how: 'word', savedBy: null, role: null, assignmentId: null, wordAccount: account };
 }

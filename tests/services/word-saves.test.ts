@@ -190,3 +190,48 @@ describe('a save in Word with no "Open in Word" in the app', () => {
     });
   });
 });
+
+describe('accuracy of whose save it is (Sri, 5 Dec)', () => {
+  it('a named person’s own Microsoft account wins over someone else’s open session', async () => {
+    later(60 * 24);
+    const paper = await file('Canteen tender note');
+    expect((await as(PERSON.babu).post(`/documents/${paper.id}/open-edit`)).status).toBe(201);
+    later(10);
+    await headOfficeVault().save(
+      paper.itemId,
+      makeDocx(['Canteen tender note', 'Suresh typed this in Word.']),
+      clock.now(),
+      { name: 'Suresh', email: 'suresh@made-up.example' },
+    );
+    await runBeat();
+    const kept = await versionsOf(paper.id);
+    expect(kept.at(-1)).toMatchObject({
+      how: 'word',
+      saved_by: PERSON.suresh.id,
+      saved_role: 'staff',
+    });
+  });
+
+  it('after a closing note, a later save from the shared account is no longer that person’s', async () => {
+    later(60 * 24);
+    const paper = await file('Library hours note');
+    expect((await as(PERSON.babu).post(`/documents/${paper.id}/open-edit`)).status).toBe(201);
+    later(5);
+    expect(
+      (
+        await as(PERSON.babu).post(`/documents/${paper.id}/close-edit`, {
+          note: 'Set the new hours.',
+        })
+      ).status,
+    ).toBe(201);
+    later(30);
+    await headOfficeVault().save(
+      paper.itemId,
+      makeDocx(['Library hours note', 'Someone else, on the shared account.']),
+      clock.now(),
+      { name: 'Office Desk 2', email: 'desk2@made-up.example' },
+    );
+    await runBeat();
+    expect((await versionsOf(paper.id)).at(-1)).toMatchObject({ how: 'word', saved_by: null });
+  });
+});

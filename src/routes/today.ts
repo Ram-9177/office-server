@@ -49,6 +49,30 @@ export const TODAY_ROUTES: RouteDefinition[] = [
               .orWhereIn('documents.business_id', openRooms);
           });
 
+      // Papers this person opened to work on and left without a closing note, newest first, for a
+      // fortnight (Batch 17: "need reminder"). One line a paper.
+      const leftOpen = await visible(documents(tx))
+        .join('edit_sessions', 'edit_sessions.document_id', 'documents.id')
+        .leftJoin('edit_notes', 'edit_notes.session_id', 'edit_sessions.id')
+        .where('edit_sessions.user_id', user.userId)
+        .whereNull('edit_notes.id')
+        .where('edit_sessions.opened_at', '>', new Date(now.getTime() - 14 * DAY))
+        // Not one they finished later, from another session.
+        .whereNotExists(function laterNote() {
+          void this.from('office.edit_notes as n')
+            .whereRaw('n.document_id = documents.id')
+            .where('n.user_id', user.userId)
+            .whereRaw('n.closed_at > edit_sessions.opened_at');
+        })
+        .groupBy('documents.id', 'documents.title')
+        .orderByRaw('max(edit_sessions.opened_at) desc')
+        .limit(10)
+        .select<{ id: string; title: string; opened_at: Date }[]>(
+          'documents.id',
+          'documents.title',
+          tx.raw('max(edit_sessions.opened_at) as opened_at'),
+        );
+
       const cameIn = await visible(documents(tx))
         .join('businesses', 'businesses.id', 'documents.business_id')
         .leftJoin('shadow_users', 'shadow_users.id', 'documents.created_by')
@@ -180,6 +204,11 @@ export const TODAY_ROUTES: RouteDefinition[] = [
         status: 200,
         body: {
           at: now.toISOString(),
+          leftOpen: leftOpen.map((each) => ({
+            id: each.id,
+            title: each.title,
+            openedAt: new Date(each.opened_at).toISOString(),
+          })),
           fallsDue: fallsDue.map((each) => ({
             ...each,
             daysLeft: Math.round((Date.parse(each.due) - Date.parse(today)) / DAY),

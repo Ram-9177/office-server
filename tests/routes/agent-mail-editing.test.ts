@@ -140,14 +140,83 @@ describe('mail through Power Automate', () => {
     expect(history.rows.some((row) => /mail/i.test(row.what))).toBe(true);
   });
 
-  it('says so when the flow does not take it, and writes nothing', async () => {
+  it('says so when the flow does not take it, and writes no register line', async () => {
     flowAnswers = 500;
     try {
       const res = await as(PERSON.babu).post(`/documents/${paperId}/mail`, mail);
-      expect(no(res).slice(0, 2)).toEqual([424, 'FLOW_REFUSED']);
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ sent: false, code: 'FLOW_REFUSED' });
     } finally {
       flowAnswers = 202;
     }
+  });
+});
+
+describe('mailing a Final', () => {
+  it('is the Final going out: the card knows who holds it, and it can no longer be withdrawn', async () => {
+    const lease = await filed(
+      'Lease.docx',
+      ['Lease renewal', 'Five years.'],
+      'Lease renewal',
+      'working',
+    );
+    const stamped = await as(PERSON.babu).post(`/documents/${lease}/stamp`, {
+      size: 'revision',
+      changeNote: 'First stamped copy',
+    });
+    const revId = (stamped.body as { revision: { id: string } }).revision.id;
+    later();
+    const res = await as(PERSON.babu).post(`/documents/${lease}/mail`, {
+      to: ['registrar@made-up.example'],
+      receiver: 'The Registrar',
+      subject: 'Lease renewal',
+      format: 'docx',
+    });
+    expect(res.status).toBe(201);
+    later();
+    const card = (await as(PERSON.babu).get(`/documents/${lease}`)).body as {
+      revisions: { id: string; went: { party: string }[] }[];
+    };
+    expect(card.revisions.find((r) => r.id === revId)?.went).toEqual([
+      expect.objectContaining({ party: 'The Registrar' }),
+    ]);
+    expect(
+      no(
+        await as(PERSON.babu).post(`/revisions/${revId}/withdraw`, { reason: 'Wrong figures' }),
+      )[0],
+    ).toBe(409);
+  });
+
+  it('keeps the subject on one line', async () => {
+    const res = await as(PERSON.babu).post(`/documents/${paperId}/mail`, {
+      to: ['registrar@made-up.example'],
+      receiver: 'The Registrar',
+      subject: 'Hostel\r\nBcc: someone@made-up.example',
+      format: 'docx',
+    });
+    expect(no(res)[0]).toBe(400);
+  });
+
+  it('when the flow refuses, no register line is written', async () => {
+    const lines = async () =>
+      ((await as(PERSON.babu).get('/register?direction=outward')).body as { total: number }).total;
+    const before = await lines();
+    flowAnswers = 500;
+    try {
+      later();
+      const res = await as(PERSON.babu).post(`/documents/${paperId}/mail`, {
+        to: ['registrar@made-up.example'],
+        receiver: 'The Registrar',
+        subject: 'Hostel block',
+        format: 'docx',
+      });
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ sent: false, code: 'FLOW_REFUSED' });
+    } finally {
+      flowAnswers = 202;
+    }
+    later();
+    expect(await lines()).toBe(before);
   });
 });
 

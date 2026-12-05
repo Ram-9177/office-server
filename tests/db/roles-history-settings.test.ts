@@ -395,6 +395,7 @@ describe('making a table append-only', () => {
         rights: 'INSERT,SELECT',
       },
       { table_name: 'inbox', ...kept },
+      { table_name: 'mail_sends', ...kept },
       { table_name: 'outward_copies', ...kept },
       { table_name: 'print_scans', ...kept },
       { table_name: 'prints', ...kept },

@@ -54,6 +54,10 @@ export function whatWasDone(act: string, change: Record<string, unknown>): strin
             : 'Changed a paragraph';
       return p.viaAi === true ? `${verb} with the AI` : verb;
     }
+    if (change.accepted !== undefined) {
+      const n = (change.accepted as { suggestions?: number }).suggestions ?? 0;
+      return `Accepted ${n} suggestion${n === 1 ? '' : 's'}, so they go out`;
+    }
     if (change.layout !== undefined) {
       return (change.layout as { viaAi?: boolean }).viaAi === true
         ? 'Improved the layout with the AI'
@@ -75,6 +79,10 @@ export function whatWasDone(act: string, change: Record<string, unknown>): strin
   if (change.mailed !== undefined) {
     const m = change.mailed as { to?: string[]; register?: string };
     return `Mailed it to ${(m.to ?? []).join(', ')}${m.register ? ` (${m.register})` : ''}`;
+  }
+  if (change.mailFailed !== undefined) {
+    const m = change.mailFailed as { to?: string[] };
+    return `Tried to mail it to ${(m.to ?? []).join(', ')}; the mail flow did not send it`;
   }
   if (change.editClosed !== undefined) {
     return `Finished working on it: “${String((change.editClosed as { note?: string }).note ?? '')}”`;

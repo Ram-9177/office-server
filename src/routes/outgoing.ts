@@ -1,11 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { OFFICE_CATALOGUE } from '../access';
 import { Refusal } from '../http/errors';
 import { input } from '../http/input';
 import { route, type RouteDefinition } from '../http/route';
 import { generateQrPng } from '../paper/qr';
 import { enterBusiness, findBusiness, officeAsAWhole } from '../services/businesses';
 import { addVersion, documents, findDocument, maySee, noSuchDocument } from '../services/documents';
-import { catchUp } from '../services/revisions';
+import { catchUp, labelOf, revisions, type RevisionRow } from '../services/revisions';
 import { OFFICE_SETTINGS, SETTING_DEFAULTS, readSetting } from '../services/settings';
 import { cleanFile, cleanPdf, pdfOfFile } from '../text/clean';
 import {
@@ -137,7 +139,72 @@ async function readablePaper(
   return { paper, place };
 }
 
+const mailSends = (tx: Parameters<typeof documents>[0]) =>
+  tx.withSchema('office').table('mail_sends');
+
 export const OUTGOING_ROUTES: RouteDefinition[] = [
+  // Every mail sent or tried for a paper, newest first (Batch 17: "all acted on mail").
+  route({
+    method: 'get',
+    path: '/documents/:id/mails',
+    permission: 'office.document.view',
+    kind: 'read',
+    input: { params: z.object({ id: input.id() }) },
+    async work({ tx, params, access }) {
+      const { paper } = await readablePaper(tx, params.id, access);
+      const rows = await mailSends(tx)
+        .leftJoin('shadow_users', 'shadow_users.id', 'mail_sends.sent_by')
+        .where('mail_sends.document_id', paper.id)
+        .orderBy('mail_sends.at', 'desc')
+        .limit(50)
+        .select<
+          {
+            to_list: string;
+            receiver: string;
+            subject: string;
+            letterhead: string | null;
+            format: string;
+            sent: boolean;
+            message: string | null;
+            register_no: string | null;
+            name: string | null;
+            role: string | null;
+            at: Date;
+          }[]
+        >(
+          'mail_sends.to_list',
+          'mail_sends.receiver',
+          'mail_sends.subject',
+          'mail_sends.letterhead',
+          'mail_sends.format',
+          'mail_sends.sent',
+          'mail_sends.message',
+          'mail_sends.register_no',
+          'shadow_users.display_name as name',
+          'mail_sends.role',
+          'mail_sends.at',
+        );
+      return {
+        status: 200,
+        body: {
+          rows: rows.map((each) => ({
+            to: each.to_list,
+            receiver: each.receiver,
+            subject: each.subject,
+            letterhead: each.letterhead,
+            format: each.format,
+            sent: each.sent,
+            message: each.message,
+            register: each.register_no,
+            by: each.name ?? 'A person who has left',
+            role: each.role ? (OFFICE_CATALOGUE.labelOf(each.role) ?? each.role) : null,
+            at: each.at.toISOString(),
+          })),
+        },
+      };
+    },
+  }),
+
   route({
     method: 'get',
     path: '/ai/models',
@@ -508,14 +575,45 @@ export const OUTGOING_ROUTES: RouteDefinition[] = [
           .trim()
           .min(2, { error: 'Say who it goes to, for the register.' })
           .max(120),
-        subject: z.string().trim().min(2, { error: 'Give the mail a subject.' }).max(200),
+        subject: z
+          .string()
+          .trim()
+          .min(2, { error: 'Give the mail a subject.' })
+          .max(200)
+          .regex(/^[^\r\n]*$/, { error: 'Keep the subject on one line.' }),
         message: z.string().trim().max(5000).default(''),
         letterheadId: input.id('Pick a letterhead from the list.').nullable().default(null),
         format: z.enum(['pdf', 'docx'], { error: 'Pick PDF or Word.' }).default('pdf'),
+        // One key for one click (Batch 17): the same click sent twice is sent once.
+        requestKey: z.uuid({ error: 'Send the key of this click.' }).optional(),
       }),
     },
-    async work({ tx, user, now, params, body, access, record, vault }) {
+    async work({ tx, user, now, params, body, access, record, vault, actingAt, unchanged }) {
       const { paper, place } = await readablePaper(tx, params.id, access);
+      if (body.requestKey !== undefined) {
+        // Two of the same click at once wait for each other here.
+        await tx.raw('select pg_advisory_xact_lock(hashtext(?))', [body.requestKey]);
+        const before = await mailSends(tx)
+          .where({ request_key: body.requestKey })
+          .first<{ sent: boolean; register_no: string | null; message: string | null } | undefined>(
+            'sent',
+            'register_no',
+            'message',
+          );
+        if (before !== undefined) {
+          unchanged();
+          return before.sent
+            ? { status: 201, body: { register: before.register_no, sent: true } }
+            : {
+                status: 424,
+                body: {
+                  error: before.message ?? 'That mail was not sent.',
+                  code: 'FLOW_REFUSED',
+                  sent: false,
+                },
+              };
+        }
+      }
       const flow = await connectionOf(tx, user.campusId, 'flow');
       const address = secretOf(flow);
       if (flow?.enabled !== true || address === undefined) {
@@ -541,7 +639,63 @@ export const OUTGOING_ROUTES: RouteDefinition[] = [
           `This file is larger than ${mostMb} MB, the most the office sends by mail. Send the app's link instead, or ask the admin to raise the limit.`,
         );
       }
-      let sent: Response;
+      // When the working file is the current Final, the mail is that Final going out: the card then
+      // knows who holds it, and a Final that went out cannot be withdrawn. Otherwise it is the working
+      // file, and the register line says no Final.
+      const final = await revisions(tx)
+        .where('document_id', paper.id)
+        .whereNull('withdrawn_at')
+        .orderBy([
+          { column: 'major', order: 'desc' },
+          { column: 'minor', order: 'desc' },
+        ])
+        .first<RevisionRow | undefined>()
+        .then((row) =>
+          row !== undefined && row.fingerprint === paper.fingerprint ? row : undefined,
+        );
+      // Written first, sent last: if anything here fails, nothing went and nothing is written; once the
+      // flow takes the mail, only the commit is left. When the flow does not take it, what was written
+      // for it is undone (back to the savepoint), and the attempt itself is kept: every mail acted on is
+      // on the paper (Sri, 5 Dec).
+      const grant = actingAt(place);
+      await tx.raw('savepoint mail_send');
+      const entry = await addEntry(tx, {
+        orgId: paper.org_id,
+        campusId: paper.campus_id,
+        businessId: paper.business_id,
+        direction: 'outward',
+        entryDate: indiaDay(now),
+        party: body.receiver,
+        subject: paper.title,
+        mode: 'email',
+        theirRef: null,
+        takenBy: null,
+        proof: `Mailed to ${body.to.join(', ')}`.slice(0, 300),
+        dueDate: null,
+        keptAt: null,
+        documentId: paper.id,
+        revisionId: final?.id ?? null,
+        confidential: paper.room === 'confidential',
+        by: user.userId,
+        at: now,
+        today: indiaDay(now),
+      });
+      await record({
+        place,
+        recordType: 'document',
+        recordId: paper.id,
+        change: {
+          mailed: {
+            to: body.to,
+            final: final === undefined ? null : labelOf(final),
+            letterhead: file.letterheadName,
+            format: file.ext,
+            register: entry.number,
+          },
+        },
+      });
+      let failure: string | null = null;
+      let sent: Response | null = null;
       try {
         sent = await outboundFetch(address, {
           method: 'POST',
@@ -559,54 +713,43 @@ export const OUTGOING_ROUTES: RouteDefinition[] = [
           }),
         });
       } catch {
-        throw new Refusal(
-          424,
-          'FLOW_AWAY',
-          'The mail flow could not be reached. Nothing was sent; try again in a minute.',
-        );
+        failure = 'The mail flow could not be reached. Nothing was sent; try again in a minute.';
       }
-      if (!sent.ok) {
-        throw new Refusal(
-          424,
-          'FLOW_REFUSED',
-          `The mail flow answered ${sent.status}. Nothing was written as sent; ask the admin to look at the flow.`,
-        );
+      if (failure === null && sent !== null && !sent.ok) {
+        failure = `The mail flow answered ${sent.status}. Nothing was sent; ask the admin to look at the flow.`;
       }
-      const entry = await addEntry(tx, {
-        orgId: paper.org_id,
-        campusId: paper.campus_id,
-        businessId: paper.business_id,
-        direction: 'outward',
-        entryDate: indiaDay(now),
-        party: body.receiver,
-        subject: paper.title,
-        mode: 'email',
-        theirRef: null,
-        takenBy: null,
-        proof: `Mailed to ${body.to.join(', ')}`.slice(0, 300),
-        dueDate: null,
-        keptAt: null,
-        documentId: paper.id,
-        revisionId: null,
-        confidential: paper.room === 'confidential',
-        by: user.userId,
+      const attempt = {
+        org_id: paper.org_id,
+        campus_id: paper.campus_id,
+        document_id: paper.id,
+        request_key: body.requestKey ?? randomUUID(),
+        to_list: body.to.join(', '),
+        receiver: body.receiver,
+        subject: body.subject,
+        letterhead: file.letterheadName,
+        format: file.ext === 'pdf' ? 'pdf' : 'docx',
+        sent_by: user.userId,
+        role: grant.role,
+        assignment_id: grant.assignmentId,
         at: now,
-        today: indiaDay(now),
-      });
-      await record({
-        place,
-        recordType: 'document',
-        recordId: paper.id,
-        change: {
-          mailed: {
-            to: body.to,
-            letterhead: file.letterheadName,
-            format: file.ext,
-            register: entry.number,
+      };
+      if (failure !== null) {
+        await tx.raw('rollback to savepoint mail_send');
+        await mailSends(tx).insert({ ...attempt, sent: false, message: failure });
+        await record({
+          place,
+          recordType: 'document',
+          recordId: paper.id,
+          change: {
+            mailFailed: { to: body.to, letterhead: file.letterheadName, format: file.ext },
           },
-        },
-      });
-      return { status: 201, body: { register: entry.number } };
+        });
+        // Answered, not thrown: the attempt and its line in the history are kept. `sent: false` says so.
+        return { status: 200, body: { sent: false, error: failure, code: 'FLOW_REFUSED' } };
+      }
+      await tx.raw('release savepoint mail_send');
+      await mailSends(tx).insert({ ...attempt, sent: true, register_no: entry.number });
+      return { status: 201, body: { register: entry.number, sent: true } };
     },
   }),
 
