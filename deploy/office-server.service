@@ -1,4 +1,4 @@
-# systemd unit for the API. Copy to /etc/systemd/system/office-server.service, then:
+# systemd unit for the LIVE API (port 3000). Copy to /etc/systemd/system/office-server.service, then:
 #   sudo systemctl daemon-reload && sudo systemctl enable --now office-server
 [Unit]
 Description=Chairman's Office API (office-server)
