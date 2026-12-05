@@ -74,6 +74,22 @@ preview and AI inside the app only, saves from Word coming in by themselves, one
 - **Mail size**: a file larger than `mail.most_mb` (a setting, default 20 MB) is refused before anything
   is sent.
 
+## Sri's answers on the edge cases (5 Dec, 21:45)
+
+- **Suggestions nobody accepted never go out** (E2): every clean copy, print, download, mail and the
+  exact look leave them out; the paper shows how many are open; "Accept them" is the person's own choice,
+  with the count they saw (if more came in, they look again), and it is a version and a history line.
+- **Live presence** (E3): kept only in the server's memory, never in the database; only people who may
+  open the paper can say or see who is on it; a person drops off 20 seconds after their screen goes quiet.
+- **Closing notes** (E5): the next person reads the newest three. A session closed with a note no longer
+  claims Word saves after it. **A named person's own Microsoft account wins** over an open session (E6).
+- **Mail**: every attempt is kept (`mail_sends`, append-only), sent or not, with who and as which role;
+  one click carries one key, and the same key never sends twice (a lock on the key). A mail the flow did
+  not take undoes its register line and keeps the attempt and a history line.
+- **Staging seed**: `npm run staging:seed -- --wipe-staging` empties the database; it runs only where the
+  .env says `OFFICE_STAGE=staging` (written for staging only). Its logins get one-time passwords, printed
+  once and never stored, that must be changed at first sign-in.
+
 ## Broken on purpose
 
 | Break | Caught by |
@@ -84,6 +100,11 @@ preview and AI inside the app only, saves from Word coming in by themselves, one
 | Confidential papers sent to the AI | `tests/routes/search-versions.test.ts` (test added) |
 | A kept paper changed from the preview | `tests/routes/preview.test.ts` (test added) |
 | Old versions not searched | `tests/routes/search-versions.test.ts` |
+| Suggestions nobody accepted sent out | `tests/routes/edges-17.test.ts`, `tests/text/clean.test.ts` |
+| A session closed with a note still claims saves | `tests/services/word-saves.test.ts` |
+| A person sees themselves among those on the paper | `tests/routes/edges-17.test.ts` |
+| The same mail click sent twice | `tests/routes/edges-17.test.ts` |
+| The reminder never goes after the note is written | `tests/routes/edges-17.test.ts` |
 | No size limit on a mail | `tests/routes/agent-mail-editing.test.ts` |
 | A Confidential paper sent to the AI by "Find it for me" | `tests/routes/agent-mail-editing.test.ts` |
 | A refused or unreachable flow answered as a server fault (found: a status the API forbids) | `tests/routes/agent-mail-editing.test.ts` (now 424) |
