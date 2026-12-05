@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { OFFICE_CATALOGUE } from '../access';
 import { input, paged } from '../http/input';
 import { route, type RouteDefinition } from '../http/route';
 import {
@@ -34,6 +35,19 @@ type Found = DocumentRow & {
 /** Marks around the words that matched, in a snippet. The screen turns them into emphasis. */
 export const MARK = { start: '⟦', stop: '⟧' } as const;
 
+interface VersionHit {
+  document_id: string;
+  n: number;
+  saved_at: Date;
+  saved_role: string | null;
+  saved_by_name: string | null;
+  summary: string | null;
+  snippet: string | null;
+}
+
+/** Mails found are paged on their own, this many at a time (Batch 17: all of them, not the first five). */
+export const MAIL_PAGE = 10;
+
 export const SEARCH_ROUTES: RouteDefinition[] = [
   route({
     method: 'get',
@@ -52,6 +66,10 @@ export const SEARCH_ROUTES: RouteDefinition[] = [
               .max(120, { error: 'Keep what you look for under 120 letters.' }),
           ),
         businessId: input.id('Pick a Business from the list.').optional(),
+        // Exact: the words letter for letter, as typed (Batch 17), in names, words, summaries and mails.
+        exact: z.enum(['true', 'false']).optional(),
+        // The page of the matching mails, which are paged on their own.
+        mailPage: z.coerce.number().int().min(1).max(10_000).optional(),
       }),
     },
     async work({ tx, user, query, access }) {
@@ -71,6 +89,8 @@ export const SEARCH_ROUTES: RouteDefinition[] = [
 
       const like = `%${query.q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
       const asked = `websearch_to_tsquery('english', ?)`;
+      const exact = query.exact === 'true';
+      const versionWords = `to_tsvector('english', coalesce(body, '') || ' ' || coalesce(summary, ''))`;
       const tags = `to_tsvector('english', documents.title || ' ' || coalesce(documents.party, '') || ' ' || coalesce(documents.ref_no, '') || ' ' || coalesce(documents.summary, ''))`;
 
       const papers = documents(tx)
@@ -90,6 +110,30 @@ export const SEARCH_ROUTES: RouteDefinition[] = [
             void q.where('documents.business_id', query.businessId);
           }
           void q.andWhere((any) => {
+            if (exact) {
+              void any
+                .whereILike('documents.title', like)
+                .orWhereILike('documents.ref_no', like)
+                .orWhereILike('documents.party', like)
+                .orWhereILike('documents.summary', like)
+                .orWhereIn(
+                  'documents.id',
+                  tx
+                    .withSchema('office')
+                    .from('document_texts')
+                    .select('document_id')
+                    .whereILike('body', like),
+                )
+                .orWhereIn(
+                  'documents.id',
+                  tx
+                    .withSchema('office')
+                    .from('version_texts')
+                    .select('document_id')
+                    .where((v) => void v.whereILike('body', like).orWhereILike('summary', like)),
+                );
+              return;
+            }
             void any
               // Asked of the words index first, so that only matching papers are read.
               .whereIn(
@@ -99,6 +143,15 @@ export const SEARCH_ROUTES: RouteDefinition[] = [
                   .from('document_texts')
                   .select('document_id')
                   .whereRaw(`tsv @@ ${asked}`, [query.q]),
+              )
+              // A word only in an older version, or in a version's summary, finds the paper too.
+              .orWhereIn(
+                'documents.id',
+                tx
+                  .withSchema('office')
+                  .from('version_texts')
+                  .select('document_id')
+                  .whereRaw(`${versionWords} @@ ${asked}`, [query.q]),
               )
               .orWhereRaw(`${tags} @@ ${asked}`, [query.q])
               .orWhereILike('documents.title', like)
@@ -146,6 +199,69 @@ export const SEARCH_ROUTES: RouteDefinition[] = [
           : query.page === 1
             ? 0
             : (await pageOf<Found>(papers, { page: 1, pageSize: 1 }, ['documents.id'])).total;
+
+      // For each paper found: its newest summary, and every version whose words or summary match (Batch 17).
+      const ids = rows.map((row) => row.id);
+      const versionHits =
+        ids.length === 0
+          ? []
+          : await tx
+              .withSchema('office')
+              .from('version_texts')
+              .join('versions', 'versions.id', 'version_texts.version_id')
+              .leftJoin('shadow_users', 'shadow_users.id', 'versions.saved_by')
+              .whereIn('version_texts.document_id', ids)
+              .modify((q) => {
+                if (exact) {
+                  void q.where(
+                    (v) =>
+                      void v
+                        .whereILike('version_texts.body', like)
+                        .orWhereILike('version_texts.summary', like),
+                  );
+                } else
+                  void q.whereRaw(
+                    `to_tsvector('english', coalesce(version_texts.body, '') || ' ' || coalesce(version_texts.summary, '')) @@ ${asked}`,
+                    [query.q],
+                  );
+              })
+              .orderBy([
+                { column: 'version_texts.document_id' },
+                { column: 'versions.n', order: 'desc' },
+              ])
+              .select<VersionHit[]>(
+                'version_texts.document_id',
+                'versions.n',
+                'versions.saved_at',
+                'versions.saved_role',
+                'shadow_users.display_name as saved_by_name',
+                'version_texts.summary',
+                tx.raw(
+                  exact
+                    ? `null::text as snippet`
+                    : `ts_headline('english', left(coalesce(version_texts.body, ''), 400000), ${asked}, 'MaxWords=24, MinWords=10, MaxFragments=1, StartSel=${MARK.start}, StopSel=${MARK.stop}') as snippet`,
+                  exact ? [] : [query.q],
+                ),
+              );
+      const newestSummaries =
+        ids.length === 0
+          ? []
+          : await tx
+              .withSchema('office')
+              .from('version_texts')
+              .join('versions', 'versions.id', 'version_texts.version_id')
+              .whereIn('version_texts.document_id', ids)
+              .whereNotNull('version_texts.summary')
+              .distinctOn('version_texts.document_id')
+              .orderBy([
+                { column: 'version_texts.document_id' },
+                { column: 'versions.n', order: 'desc' },
+              ])
+              .select<{ document_id: string; summary: string; n: number }[]>(
+                'version_texts.document_id',
+                'version_texts.summary',
+                'versions.n',
+              );
 
       // The lines of the registers that match, newest first: the first few, and how many there are.
       const lines = registerEntries(tx)
@@ -196,15 +312,27 @@ export const SEARCH_ROUTES: RouteDefinition[] = [
           void vis.orWhereRaw('owner_ids @> ?::jsonb', [JSON.stringify([user.userId])]);
         })
         .andWhere((any) => {
+          if (exact) {
+            void any
+              .whereILike('subject', like)
+              .orWhereILike('sender', like)
+              .orWhereILike('body_text', like);
+            return;
+          }
           void any
             .whereRaw(`tsv @@ ${asked}`, [query.q])
             .orWhereILike('subject', like)
             .orWhereILike('sender', like);
         });
-      const inMail = await pageOf<MailMessageRow>(mailQuery, { page: 1, pageSize: 5 }, [
-        { column: 'sent_at', order: 'desc' },
-        { column: 'id', order: 'asc' },
-      ]);
+      const mailPage = query.mailPage ?? 1;
+      const inMail = await pageOf<MailMessageRow>(
+        mailQuery,
+        { page: mailPage, pageSize: MAIL_PAGE },
+        [
+          { column: 'sent_at', order: 'desc' },
+          { column: 'id', order: 'asc' },
+        ],
+      );
 
       return {
         status: 200,
@@ -229,9 +357,31 @@ export const SEARCH_ROUTES: RouteDefinition[] = [
             // the paper was found by its title or its tags.
             snippet: row.snippet,
             updatedAt: row.updated_at.toISOString(),
+            // What the paper says, in a few sentences: the AI's summary of its newest version, or the typed one.
+            summary:
+              newestSummaries.find((each) => each.document_id === row.id)?.summary ?? row.summary,
+            // Every version whose words matched, newest first, each with who saved it, as which role.
+            versions: versionHits
+              .filter((hit) => hit.document_id === row.id)
+              .map((hit) => ({
+                n: hit.n,
+                savedAt: hit.saved_at.toISOString(),
+                by: hit.saved_by_name,
+                role:
+                  hit.saved_role === null
+                    ? null
+                    : (OFFICE_CATALOGUE.labelOf(hit.saved_role) ?? hit.saved_role),
+                summary: hit.summary,
+                snippet: hit.snippet,
+              })),
           })),
           register: { total: inRegister.total, rows: inRegister.rows.map(showEntry) },
-          mail: { total: inMail.total, rows: inMail.rows.map(showMail) },
+          mail: {
+            total: inMail.total,
+            page: mailPage,
+            pageSize: MAIL_PAGE,
+            rows: inMail.rows.map(showMail),
+          },
         },
       };
     },
