@@ -42,6 +42,11 @@ function pretend(url: string, init?: RequestInit): Response {
       ],
     });
   }
+  if (
+    url.startsWith('https://graph.microsoft.com/v1.0/users/chairman.office%40made-up.example/drive')
+  ) {
+    return json(200, { id: 'drive-od', name: 'OneDrive', driveType: 'business' });
+  }
   if (url.startsWith('https://graph.microsoft.com/v1.0/drives/drive-1?')) {
     return json(200, { id: 'drive-1', name: 'Documents' });
   }
@@ -171,6 +176,28 @@ describe('Microsoft 365: paste, pick the site and library, test, switch on', () 
         { id: 'drive-1', name: 'Documents' },
         { id: 'drive-2', name: 'Records' },
       ],
+    });
+  });
+
+  it('can keep the files in the office account’s own OneDrive instead', async () => {
+    expect(
+      no(await farah().put('/connections/microsoft/onedrive', { account: 'not a mail' }))[0],
+    ).toBe(400);
+    const res = await farah().put('/connections/microsoft/onedrive', {
+      account: 'Chairman.Office@made-up.example',
+    });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      enabled: false,
+      settings: {
+        account: 'chairman.office@made-up.example',
+        driveId: 'drive-od',
+        driveName: 'OneDrive of chairman.office@made-up.example',
+      },
+    });
+    // Back to the site, for the rest of these tests.
+    await farah().post('/connections/microsoft/site', {
+      siteUrl: 'https://smru.sharepoint.com/sites/ChairmanOffice',
     });
   });
 

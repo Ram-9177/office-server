@@ -342,6 +342,7 @@ export const CONNECTION_ROUTES: readonly RouteDefinition[] = [
       const rest = { ...row.settings };
       delete rest.driveId;
       delete rest.driveName;
+      delete rest.account;
       const saved = await change(
         tx,
         row,
@@ -365,6 +366,59 @@ export const CONNECTION_ROUTES: readonly RouteDefinition[] = [
         status: 200,
         body: { connection: showConnection(saved, 'microsoft', now), libraries },
       };
+    },
+  }),
+
+  // The office account's own OneDrive, in place of a SharePoint library (Batch 17, Sri: "save in the
+  // OneDrive of the office account only"). The admin types the account's work mail; Microsoft gives its drive.
+  route({
+    method: 'put',
+    path: '/connections/microsoft/onedrive',
+    permission: PERMISSION,
+    kind: 'act',
+    input: {
+      body: z.strictObject({
+        account: z
+          .string()
+          .trim()
+          .toLowerCase()
+          .regex(/^[^@\s/?#]+@[^@\s/?#]+\.[a-z]{2,}$/, {
+            error: 'Type the office account’s work mail, like chairman.office@smru.edu.in.',
+          }),
+      }),
+    },
+    async work({ tx, user, now, body, access, record }) {
+      const office = officeAsAWhole(user.campusId);
+      access.requireAt(office);
+      const row = await rowFor(tx, user, 'microsoft');
+      const drive = await graph<{ id: string; name?: string; driveType?: string }>(
+        microsoftToken(row),
+        `/users/${encodeURIComponent(body.account)}/drive?$select=id,name,driveType`,
+      );
+      const rest = { ...row.settings };
+      delete rest.siteId;
+      delete rest.siteName;
+      delete rest.siteUrl;
+      const saved = await change(
+        tx,
+        row,
+        {
+          settings: {
+            ...rest,
+            account: body.account,
+            driveId: drive.id,
+            driveName: `OneDrive of ${body.account}`,
+          },
+        },
+        user.userId,
+      );
+      await record({
+        place: office,
+        recordType: 'connection',
+        recordId: saved.id,
+        change: { kind: 'microsoft', after: { oneDrive: body.account } },
+      });
+      return { status: 200, body: showConnection(saved, 'microsoft', now) };
     },
   }),
 

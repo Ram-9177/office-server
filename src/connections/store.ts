@@ -21,6 +21,8 @@ export interface MicrosoftPlain {
   siteName?: string;
   driveId?: string;
   driveName?: string;
+  /** The office account whose own OneDrive holds the files, when no SharePoint library does (Batch 17). */
+  account?: string;
 }
 export interface AiPlain {
   provider?: AiProvider;

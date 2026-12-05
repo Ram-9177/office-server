@@ -529,7 +529,22 @@ export function microsoftGraphVaults(
       return { changes: out, cursor: nextCursor };
     };
 
+    // A link that opens the file in Word or Excel online for anyone signed in to the organisation: the
+    // person edits with their own work account, and the heartbeat ties the save back to them (Batch 17).
+    // Where Microsoft does not give such a link, the file's own address.
     const editLink: Vault['editLink'] = async (itemId) => {
+      const res = await graphRequest(
+        `${driveBase}/items/${encodeURIComponent(itemId)}/createLink`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ type: 'edit', scope: 'organization' }),
+        },
+      );
+      if (res.ok) {
+        const made = (await res.json()) as { link?: { webUrl?: string } };
+        if (typeof made.link?.webUrl === 'string') return made.link.webUrl;
+      }
       const item = await statRaw(prefix, itemId);
       return item?.webUrl ?? null;
     };
