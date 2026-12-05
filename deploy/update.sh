@@ -6,17 +6,17 @@
 set -eu
 env=${1:-}
 case "$env" in
-  staging) base=/srv/office-staging; ref=origin/development; unit=office-server-staging ;;
-  live) base=/srv/office; ref=${2:?"Give the release tag for live, like v1.0.1"}; unit=office-server ;;
+  staging) base=/srv/office-staging; host=staging.office.smru.edu.in; ref=origin/development; unit=office-server-staging ;;
+  live) base=/srv/office; host=office.smru.edu.in; ref=${2:?"Give the release tag for live, like v1.0.1"}; unit=office-server ;;
   *) echo "Say staging or live" >&2; exit 2 ;;
 esac
 as() { sudo -u office "$@"; }
-as "$base/office-server/deploy/backup.sh"
+"$base/office-server/deploy/backup.sh"
 for repo in office-server office-ui; do
   cd "$base/$repo" && as git fetch --tags --prune origin && as git checkout --quiet "$ref"
 done
 cd "$base/office-server" && as npm ci && as npm run build && as npm run db:migrate
-cd "$base/office-ui" && as npm ci && as env VITE_API_URL=/api npm run build
+cd "$base/office-ui" && as npm ci && as env VITE_API_URL="https://$host/api" npm run build
 as rsync -a --delete dist/ "$base/www/"
 systemctl restart "$unit"
 sleep 3

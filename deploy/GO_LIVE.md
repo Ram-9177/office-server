@@ -55,6 +55,21 @@ For staging, do steps 2 to 7 below with `/srv/office-staging` in place of `/srv/
 `DB_PORT=5433`, `BACKUP_DIR=/srv/office-staging/backups` in its `.env`, its own key pair in
 `/srv/office-staging/keys`, `deploy/office-server-staging.service` and `deploy/nginx-staging.conf`.
 
+## The short way (used on 5 December 2026)
+
+Two scripts do steps 1 to 7 below. They were run on the real machine (AWS Mumbai, t4g.small, Ubuntu 24.04):
+
+```
+sudo bash deploy/server-setup.sh                         # once: swap, programs, firewall, fail2ban, SSH keys only, both databases
+sudo bash deploy/first-install.sh staging <branch> <branch>   # code, keys, .env, build, tables, service, nightly backup
+sudo bash deploy/first-install.sh live <tag> <tag>
+```
+
+The code is read with one read-only GitHub deploy key per repository, kept in `/srv/office/.ssh`.
+The database passwords are made on the machine and kept in `/root/office-db-secrets`; they are never shown.
+The API is installed but not started: it waits for the `MS_*` values in each `.env`, then
+`sudo systemctl enable --now office-server` (or `office-server-staging`).
+
 ## 1. The machine (once)
 
 ```
@@ -94,7 +109,7 @@ Check out the release (for example `git checkout v1.0.0`, once Sri has tagged it
 ```
 cd /srv/office/office-server && sudo -u office npm ci && sudo -u office npm run build
 cd /srv/office/office-ui && sudo -u office npm ci
-sudo -u office env VITE_API_URL=/api npm run build && sudo -u office cp -r dist/* /srv/office/www/
+sudo -u office env VITE_API_URL=https://office.smru.edu.in/api npm run build && sudo -u office cp -r dist/* /srv/office/www/
 ```
 
 ## 3. The keys (never in Git, never in chat)
@@ -149,12 +164,12 @@ The log's second line says which reading programs and OCR languages it found.
 ## 7. Backups
 
 ```
-sudo -u office crontab -e
-30 1 * * * /srv/office/office-server/deploy/backup.sh >> /srv/office/backups/backup.log 2>&1
+sudo crontab -e      # root's: row-level security is forced, so only PostgreSQL's superuser sees every row
+30 20 * * * /srv/office/office-server/deploy/backup.sh >> /srv/office/backups/backup.log 2>&1
 ```
 
 Once a month, restore last night's backup into a spare database and open it: a backup never restored is
-not yet a backup. (`pg_restore -d <spare> /srv/office/backups/office-<day>.dump`)
+not yet a backup. (`sudo -u postgres pg_restore -d <spare> /srv/office/backups/office-<day>.dump`)
 
 ## 8. The first morning
 
