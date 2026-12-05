@@ -17,15 +17,54 @@ the setup command, OCR). Do it first on a test server, then on the real one.
 A small office needs one machine: 2 processors and 4 GB of memory (AWS `t3.medium`, Ubuntu 24.04).
 Measured on a 2-processor machine with a year of papers (20,000), one search takes 0.25 to 0.5 seconds.
 
+## Two environments: staging and live (Sri, 5 December 2026)
+
+The Chairman's Office app stands alone, apart from ONE Desk: its own machine, its own database, its own
+addresses. It runs twice on that machine:
+
+| | Live | Staging |
+|---|---|---|
+| Address | https://office.smru.edu.in | https://staging.office.smru.edu.in |
+| Code | a release tag from `main` (`v1.0.0`, …) | the newest `development` |
+| Folder | `/srv/office` | `/srv/office-staging` |
+| API port | 3000 | 3001 |
+| systemd unit | `office-server` | `office-server-staging` |
+| nginx site | `deploy/nginx.conf` | `deploy/nginx-staging.conf` (not shown to search engines) |
+| Database | PostgreSQL 16 on port 5432, database `office` | a second PostgreSQL 16 cluster on port 5433, database `office` |
+| Files (vault) | the office's SharePoint library | a separate staging library on the same site: never the live papers |
+| People and papers | the real office | made-up people and papers only |
+| Update | `sudo deploy/update.sh live v1.0.1` | `sudo deploy/update.sh staging` |
+
+Staging has its own PostgreSQL cluster because the two logins (`office_admin`, `office_app`) have fixed
+names: a second cluster lets staging have them with their own passwords, so a staging password never
+opens the live database. Make it once:
+
+```
+sudo pg_createcluster 16 staging --port 5433 --start
+sudo -u postgres psql -p 5433    # then the same create role / create database lines as in step 1
+```
+
+The web app of each is built the same way; `update.sh` does it. Every change goes to staging first, is
+tried there, and only then is released to live (the branch rule: `development` → `release/x.y.z` → `main`).
+
+DNS: two A records, `office.smru.edu.in` and `staging.office.smru.edu.in`, to the machine's Elastic IP.
+Then one certificate each: `sudo certbot --nginx -d office.smru.edu.in` and
+`sudo certbot --nginx -d staging.office.smru.edu.in`.
+
+For staging, do steps 2 to 7 below with `/srv/office-staging` in place of `/srv/office`, port 3001,
+`DB_PORT=5433`, `BACKUP_DIR=/srv/office-staging/backups` in its `.env`, its own key pair in
+`/srv/office-staging/keys`, `deploy/office-server-staging.service` and `deploy/nginx-staging.conf`.
+
 ## 1. The machine (once)
 
 ```
 sudo apt update && sudo apt install -y nginx certbot python3-certbot-nginx postgresql-client \
   tesseract-ocr tesseract-ocr-eng tesseract-ocr-hin tesseract-ocr-tel poppler-utils \
-  libreoffice-writer libreoffice-calc libreoffice-impress --no-install-recommends
+  libreoffice-writer libreoffice-calc libreoffice-impress rsync --no-install-recommends
 curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash - && sudo apt install -y nodejs
 sudo useradd --system --create-home --home-dir /srv/office --shell /usr/sbin/nologin office
 sudo mkdir -p /srv/office/keys /srv/office/www /srv/office/backups && sudo chown -R office: /srv/office
+sudo mkdir -p /srv/office-staging/keys /srv/office-staging/www /srv/office-staging/backups && sudo chown -R office: /srv/office-staging
 ```
 
 Database: make a PostgreSQL 16 database (RDS is easiest: backups and updates are Amazon's). Then make
@@ -100,9 +139,9 @@ and run the setup again with more people when someone joins. It is not in Git (i
 ```
 sudo cp deploy/office-server.service /etc/systemd/system/ && sudo systemctl daemon-reload
 sudo systemctl enable --now office-server && sudo journalctl -u office-server -n 20
-sudo cp deploy/nginx.conf /etc/nginx/sites-available/office   # set the real name in it
+sudo cp deploy/nginx.conf /etc/nginx/sites-available/office
 sudo ln -s /etc/nginx/sites-available/office /etc/nginx/sites-enabled/ && sudo nginx -t && sudo systemctl reload nginx
-sudo certbot --nginx -d <the real name>
+sudo certbot --nginx -d office.smru.edu.in
 ```
 
 The log's second line says which reading programs and OCR languages it found.

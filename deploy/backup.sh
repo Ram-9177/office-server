@@ -10,7 +10,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 . ./.env
-dir=/srv/office/backups
+# live: /srv/office/backups; staging: /srv/office-staging/backups (its .env sets BACKUP_DIR)
+dir=${BACKUP_DIR:-/srv/office/backups}
 mkdir -p "$dir"
 file="$dir/office-$(date +%Y-%m-%d).dump"
 PGPASSWORD="$DB_ADMIN_PASSWORD" pg_dump -h "$DB_HOST" -p "$DB_PORT" -U office_admin -d "$DB_NAME" \
