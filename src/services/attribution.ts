@@ -1,4 +1,5 @@
 import type { Knex } from 'knex';
+import { liveGrants } from '../access';
 import type { VaultVersion } from '../vault';
 import type { SavedAs } from './documents';
 import { OFFICE_SETTINGS, SETTING_DEFAULTS, readSetting } from './settings';
@@ -67,23 +68,15 @@ export async function attributeWordSave(
       .whereRaw('lower(email) = lower(?)', [email])
       .first<{ id: string } | undefined>('id');
     if (person !== undefined) {
-      const live = await tx
-        .withSchema('office')
-        .table('user_roles')
-        .where({ campus_id: paper.campus_id, user_id: person.id })
-        .andWhere((starts) => {
-          void starts.whereNull('starts_at').orWhere('starts_at', '<=', file.savedAt);
-        })
-        .andWhere((ends) => {
-          void ends.whereNull('ends_at').orWhere('ends_at', '>', file.savedAt);
-        })
-        .select<{ id: string; role: string }[]>('id', 'role');
+      const live = (await liveGrants(tx, person.id, file.savedAt)).filter(
+        (grant) => grant.campusId === paper.campus_id,
+      );
       const only = live.length === 1 ? live[0] : undefined;
       return {
         how: 'word',
         savedBy: person.id,
         role: only?.role ?? null,
-        assignmentId: only?.id ?? null,
+        assignmentId: only?.assignmentId ?? null,
         wordAccount: account,
       };
     }

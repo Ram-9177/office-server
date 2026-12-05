@@ -102,6 +102,8 @@ describe('where things live', () => {
         // Set up and connect from the app (Batch 16).
         'instance',
         'connections',
+        // The words and summary of each version (Batch 17).
+        'version_texts',
       ].sort(),
     );
   });

@@ -12,6 +12,9 @@ import { registerEntries } from '../services/registers';
  * Confidential room only where it opens for them.
  */
 const DAY = 24 * 3_600_000;
+
+/** The name a person reads for a role, or nothing when none was chosen. */
+const labelOfRole = (key: string | null) => (key ? (OFFICE_CATALOGUE.labelOf(key) ?? key) : null);
 const MOST = 8;
 
 export const TODAY_ROUTES: RouteDefinition[] = [
@@ -198,7 +201,7 @@ export const TODAY_ROUTES: RouteDefinition[] = [
               final: each.status === 'final' ? each.current_revision : null,
               at: each.saved_at.toISOString(),
               by: each.by,
-              role: each.role === null ? null : (OFFICE_CATALOGUE.labelOf(each.role) ?? each.role),
+              role: labelOfRole(each.role),
               how: each.how,
             })),
           wentOut: wentOut.map((each) => ({

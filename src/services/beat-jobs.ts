@@ -85,7 +85,7 @@ export async function readVersionTexts(
         body,
         read_at: at,
       })
-      .onConflict('version_id')
+      .onConflict(['org_id', 'version_id'])
       .ignore();
     done += 1;
   }

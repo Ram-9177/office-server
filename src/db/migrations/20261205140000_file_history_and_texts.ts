@@ -38,7 +38,7 @@ export async function up(knex: Knex): Promise<void> {
       created_at timestamptz not null default now(),
       updated_at timestamptz not null default now(),
       constraint version_texts_id_org_id_unique unique (id, org_id),
-      constraint version_texts_one_per_version unique (version_id),
+      constraint version_texts_one_per_version unique (org_id, version_id),
       constraint version_texts_campus_of_the_organisation
         foreign key (campus_id, org_id) references office.shadow_campuses (id, org_id),
       constraint version_texts_document

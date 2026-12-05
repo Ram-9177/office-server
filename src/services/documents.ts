@@ -1,3 +1,4 @@
+import { OFFICE_CATALOGUE } from '../access';
 import type { Knex } from 'knex';
 import type { Permission, Place } from '../access';
 import { Refusal } from '../http/errors';
@@ -168,6 +169,10 @@ export const showVersion = (row: VersionRow & { saved_by_name?: string | null })
   // Empty when it was saved on the shared Microsoft account and nobody was signed in to the app.
   savedBy: row.saved_by === null ? null : { id: row.saved_by, name: row.saved_by_name ?? null },
   note: row.note,
+  // Batch 17: how it came, the role it was saved as, and the Microsoft account Word saved it under.
+  how: row.how ?? null,
+  role: row.saved_role ? (OFFICE_CATALOGUE.labelOf(row.saved_role) ?? row.saved_role) : null,
+  wordAccount: row.word_account ?? null,
 });
 
 /** Another paper of the Matter that has this title and this kind of file. */

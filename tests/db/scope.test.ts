@@ -33,6 +33,8 @@ describe('who sets the scope', () => {
       'setup/office.ts',
       // The sign-in has no pass yet: it opens the one office this server serves, named in its settings.
       'signin/routes.ts',
+      // The heartbeat has no pass: it opens the one office this server serves, once a minute (Batch 17).
+      'tick.ts',
     ]);
   });
 
@@ -77,7 +79,8 @@ describe('who touches the roles, the history and the settings', () => {
       sourceFilesWith(/table\('history'\)|office\.history\b(?!\.)/).filter(
         (file) => !file.startsWith('db/migrations/'),
       ),
-    ).toEqual(['routes/history.ts', 'services/history.ts']);
+      // A paper's own history (Batch 17) reads the lines of that one paper, for who may open it.
+    ).toEqual(['routes/file-history.ts', 'routes/history.ts', 'services/history.ts']);
     expect(sourceFilesWith(/table\('history'\)\s*\.insert/)).toEqual(['services/history.ts']);
   });
 

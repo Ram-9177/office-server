@@ -66,6 +66,10 @@ export function whatWasDone(act: string, change: Record<string, unknown>): strin
   return WORDS[act] ?? 'Acted on it';
 }
 
+/** A role as the screen shows it: its key and the name a person reads; nothing when none was chosen. */
+const roleShown = (key: string | null) =>
+  key ? { key, label: OFFICE_CATALOGUE.labelOf(key) ?? key } : null;
+
 const HOW_WORDS: Record<string, string> = {
   word: 'Saved in Word',
   preview: 'Changed in the app',
@@ -153,10 +157,7 @@ export const FILE_HISTORY_ROUTES: RouteDefinition[] = [
               line.actor_id === null
                 ? null
                 : { id: line.actor_id, name: line.actor_name ?? 'A person who has left' },
-            role:
-              line.role === null
-                ? null
-                : { key: line.role, label: OFFICE_CATALOGUE.labelOf(line.role) ?? line.role },
+            role: roleShown(line.role),
             what:
               line.how === null
                 ? whatWasDone(line.act, line.change)

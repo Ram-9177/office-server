@@ -245,6 +245,7 @@ describe('every table is protected', () => {
       'sync_state',
       'test_notes',
       'user_roles',
+      'version_texts',
       'versions',
     ]);
     for (const table of tables) {
@@ -276,7 +277,7 @@ describe('every table is protected', () => {
         permissive: 'PERMISSIVE',
       });
     }
-    expect(policies).toHaveLength(34);
+    expect(policies).toHaveLength(35);
   });
 
   it('the one table outside it, instance, holds only which office this is, written once and never changed', async () => {

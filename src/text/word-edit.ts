@@ -16,6 +16,8 @@ export class ParagraphMoved extends Error {
   }
 }
 
+/** The part of a Word file that holds its body. */
+const DOCUMENT_PART = 'word/document.xml';
 const PARAGRAPH = /<w:p\b[^>]*?(?<!\/)>[\s\S]*?<\/w:p>/g;
 
 const escapeXml = (text: string) =>
@@ -50,7 +52,7 @@ export function editWordParagraph(
   },
 ): Buffer {
   const parts = readZip(bytes, () => true);
-  const doc = parts.get('word/document.xml');
+  const doc = parts.get(DOCUMENT_PART);
   if (doc === undefined) throw new ParagraphMoved();
   const xml = doc.toString('utf8');
 
