@@ -249,7 +249,7 @@ export const INBOX_ROUTES: RouteDefinition[] = [
         ...paperTags,
       }),
     },
-    async work({ tx, user, now, params, body, access, record, vault, afterCommit }) {
+    async work({ tx, user, now, params, body, access, record, vault, afterCommit, actingAt }) {
       const { matter, business } = await findMatter(tx, body.matterId);
       const place = enterBusiness(access, business);
       if (body.room === 'confidential' && !access.may('office.confidential.open', place)) {
@@ -348,7 +348,10 @@ export const INBOX_ROUTES: RouteDefinition[] = [
         },
         arrival.arrived_by,
         'As it arrived',
-        { how: 'inbox' },
+        // The role of whoever dropped it, when the same person files it now; else none is guessed.
+        arrival.arrived_by === user.userId
+          ? { how: 'inbox', role: actingAt(place).role, assignmentId: actingAt(place).assignmentId }
+          : { how: 'inbox' },
       );
       await arrivals(tx).where('id', arrival.id).update({
         state: 'filed',

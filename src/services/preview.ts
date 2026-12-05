@@ -251,28 +251,59 @@ export function wordDiff(before: string, after: string): Run[] {
       dp[i]![j] = a[i] === b[j] ? dp[i + 1]![j + 1]! + 1 : Math.max(dp[i + 1]![j]!, dp[i]![j + 1]!);
     }
   }
-  const runs: Run[] = [];
-  const push = (text: string, change: Run['change']) => {
-    const last = runs[runs.length - 1];
-    if (last !== undefined && last.change === change) last.text += text;
-    else runs.push({ text, change });
-  };
+  // The steps word by word, then grouped: between two kept words, all that was taken out reads first,
+  // then all that came in, so a sentence rewritten reads as two sentences and not as a braid of words.
+  const steps: { text: string; change: Run['change'] }[] = [];
   let i = 0;
   let j = 0;
   while (i < a.length && j < b.length) {
     if (a[i] === b[j]) {
-      push(a[i]!, 'same');
+      steps.push({ text: a[i] ?? '', change: 'same' });
       i += 1;
       j += 1;
-    } else if (dp[i + 1]![j]! >= dp[i]![j + 1]!) {
-      push(a[i]!, 'removed');
+    } else if ((dp[i + 1]?.[j] ?? 0) >= (dp[i]?.[j + 1] ?? 0)) {
+      steps.push({ text: a[i] ?? '', change: 'removed' });
       i += 1;
     } else {
-      push(b[j]!, 'added');
+      steps.push({ text: b[j] ?? '', change: 'added' });
       j += 1;
     }
   }
-  while (i < a.length) push(a[i++]!, 'removed');
-  while (j < b.length) push(b[j++]!, 'added');
+  while (i < a.length) steps.push({ text: a[i++] ?? '', change: 'removed' });
+  while (j < b.length) steps.push({ text: b[j++] ?? '', change: 'added' });
+
+  const runs: Run[] = [];
+  const push = (text: string, change: Run['change']) => {
+    if (text === '') return;
+    const last = runs[runs.length - 1];
+    if (last !== undefined && last.change === change) last.text += text;
+    else runs.push({ text, change });
+  };
+  let removed = '';
+  let added = '';
+  const flush = () => {
+    push(removed.trimEnd(), 'removed');
+    if (removed !== '' && added !== '') push(' ', 'same');
+    push(added.trimEnd(), 'added');
+    const tail = /\s*$/.exec(added || removed)?.[0] ?? '';
+    push(tail, 'same');
+    removed = '';
+    added = '';
+  };
+  for (const step of steps) {
+    const blank = step.text.trim() === '';
+    if (step.change === 'same' && !blank) {
+      flush();
+      push(step.text, 'same');
+    } else if (step.change === 'same') {
+      if (removed === '' && added === '') push(step.text, 'same');
+      else {
+        removed += removed === '' ? '' : step.text;
+        added += added === '' ? '' : step.text;
+      }
+    } else if (step.change === 'removed') removed += step.text;
+    else added += step.text;
+  }
+  flush();
   return runs;
 }

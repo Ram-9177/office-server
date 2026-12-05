@@ -209,3 +209,28 @@ describe('POST /documents/:id/ai-rewrite', () => {
     expect(no(res).slice(0, 2)).toEqual([409, 'AI_OFF']);
   });
 });
+
+describe('the words that changed inside one paragraph', () => {
+  it('read as what was taken out, then what came in, never as a braid of words', async () => {
+    const { wordDiff } = await import('../../src/services/preview');
+    expect(
+      wordDiff(
+        'The University asks to renew from April.',
+        'Rent is proposed at 2,40,000 from April.',
+      ),
+    ).toEqual([
+      { text: 'The University asks to renew', change: 'removed' },
+      { text: ' ', change: 'same' },
+      { text: 'Rent is proposed at 2,40,000', change: 'added' },
+      { text: ' from April.', change: 'same' },
+    ]);
+    expect(
+      wordDiff('Rent is 2,20,000 a month.', 'Rent is 2,40,000 a month.').filter(
+        (r) => r.change !== 'same',
+      ),
+    ).toEqual([
+      { text: '2,20,000', change: 'removed' },
+      { text: '2,40,000', change: 'added' },
+    ]);
+  });
+});
