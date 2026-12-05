@@ -199,6 +199,7 @@ export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
     'office.legacy.manage': 'Bring old files in, and merge papers that are exact twins',
     'office.letterhead.manage': 'Add the office letterheads, and retire one that is no longer used',
     'office.paper.share': 'Share the app’s link to a paper by mail, WhatsApp or its QR code',
+    'office.setting.manage': 'Change the office’s settings: the limits and choices its rules use',
   },
   roles: {
     staff: { label: 'Office staff', permissions: staffWork },
@@ -234,6 +235,7 @@ export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
         'office.person.manage',
         'office.connection.manage',
         'office.letterhead.manage',
+        'office.setting.manage',
       ],
     },
     // The Chairman has nothing to click. His role lets him look, everywhere.
