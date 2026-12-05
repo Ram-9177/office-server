@@ -56,6 +56,20 @@ preview and AI inside the app only, saves from Word coming in by themselves, one
 - **Phones read and share**: the tools that change a paper show only on wide screens (the server still
   decides who may change).
 
+## Mail, working now, the search that thinks (last part of Batch 17)
+
+- **Power Automate**: only the admin pastes the flow's address. It holds the flow's own signature, so it
+  is sealed like a key, shown only by its last four letters, and must be an address of Microsoft's flow
+  service. It must be tested before it is switched on. Only the clean file is sent (no tags, names or
+  versions), and only by someone who may record where a paper went; each mail writes the outward
+  register line and the paper's history. When the flow does not take it, nothing is written as sent.
+- **Working now**: everyone who may open the paper sees who is working on it and as which role. Only the
+  person themselves can close their session, with a note of at least a few letters. The note is
+  append-only.
+- **Find it for me**: the AI sees only papers and mails the person may open, and never a Confidential
+  paper unless the admin allows it (`ai.confidential`); such a paper is still listed, marked "not read by
+  the AI". It changes nothing and writes nothing. Without the AI it is a plain search.
+
 ## Broken on purpose
 
 | Break | Caught by |
@@ -66,6 +80,8 @@ preview and AI inside the app only, saves from Word coming in by themselves, one
 | Confidential papers sent to the AI | `tests/routes/search-versions.test.ts` (test added) |
 | A kept paper changed from the preview | `tests/routes/preview.test.ts` (test added) |
 | Old versions not searched | `tests/routes/search-versions.test.ts` |
+| A Confidential paper sent to the AI by "Find it for me" | `tests/routes/agent-mail-editing.test.ts` |
+| A refused or unreachable flow answered as a server fault (found: a status the API forbids) | `tests/routes/agent-mail-editing.test.ts` (now 424) |
 
 ## Open
 
@@ -76,4 +92,7 @@ preview and AI inside the app only, saves from Word coming in by themselves, one
   shared with nobody but the office account (Microsoft setup).
 - Never tried against a real Microsoft 365 account or a file Word itself saved: the first walk on staging
   with the office account is the proof.
-- Summaries: one AI call per version; the cost shows nowhere yet.
+- Summaries: one AI call per version; the cost shows nowhere yet. "Find it for me" makes two AI calls
+  per question.
+- Power Automate has never been tried with a real flow. The flow must send from the office mailbox
+  with the attachment it is given; its owner should be the office account, not a person.

@@ -105,6 +105,10 @@ describe('mail through Power Automate', () => {
     const pasted = await as(PERSON.msFarah).put('/connections/flow', { address: FLOW });
     expect(pasted.status).toBe(200);
     expect(JSON.stringify(pasted.body)).not.toContain('made-up-signature');
+    expect(
+      ((await as(PERSON.msFarah).get('/connections')).body as { flow: { key: { set: boolean } } })
+        .flow.key.set,
+    ).toBe(true);
     later();
     expect((await as(PERSON.msFarah).post('/connections/flow/test')).body).toMatchObject({
       check: { ok: true },

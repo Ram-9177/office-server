@@ -257,15 +257,17 @@ export const CONNECTION_ROUTES: readonly RouteDefinition[] = [
     kind: 'read',
     async work({ tx, user, now, access }) {
       access.requireAt(officeAsAWhole(user.campusId));
-      const [microsoft, ai] = await Promise.all([
+      const [microsoft, ai, flow] = await Promise.all([
         connectionOf(tx, user.campusId, 'microsoft'),
         connectionOf(tx, user.campusId, 'ai'),
+        connectionOf(tx, user.campusId, 'flow'),
       ]);
       return {
         status: 200,
         body: {
           microsoft: showConnection(microsoft, 'microsoft', now),
           ai: showConnection(ai, 'ai', now),
+          flow: showConnection(flow, 'flow', now),
           providers: AI_PROVIDERS.map((key) => ({
             key,
             name: PROVIDER_NAME[key],
