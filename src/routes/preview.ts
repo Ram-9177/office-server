@@ -8,7 +8,7 @@ import { addVersion, documents, findDocument, maySee, noSuchDocument } from '../
 import { previewOf } from '../services/preview';
 import { catchUp } from '../services/revisions';
 import { OFFICE_SETTINGS, SETTING_DEFAULTS, readSetting } from '../services/settings';
-import { pdfOfFile } from '../text/clean';
+import { cleanFile, cleanPdf, pdfOfFile } from '../text/clean';
 import { editWordParagraph, ParagraphMoved } from '../text/word-edit';
 import { safeName } from '../vault';
 import { runtimeAi } from './ai';
@@ -61,7 +61,13 @@ export const PREVIEW_ROUTES: RouteDefinition[] = [
       const business = await findBusiness(tx, paper.business_id);
       enterBusiness(access, business);
       if (!maySee(access, paper, business)) throw noSuchDocument();
-      const pdf = await pdfOfFile(await vault.read(paper.vault_item_id), paper.ext);
+      // The exact look is the paper as it would print: changes accepted, no comment, no saved name. The
+      // tags are in the tagged view; a printer reached from here never gets the office's own marks.
+      const made = await pdfOfFile(
+        await cleanFile(await vault.read(paper.vault_item_id), paper.ext),
+        paper.ext,
+      );
+      const pdf = made === null ? null : await cleanPdf(made);
       if (pdf === null) {
         throw new Refusal(
           409,
