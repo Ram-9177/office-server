@@ -138,7 +138,7 @@ export const WORKING_ROUTES: RouteDefinition[] = [
         error: 'Attach a file. It is sent as it is, not as text.',
       }),
     },
-    async work({ tx, user, now, params, query, body, access, record, vault }) {
+    async work({ tx, user, now, params, query, body, access, record, vault, actingAt }) {
       const held = await lockPaper(tx, params.id, access);
       if (held.paper.room !== 'working') throw notWorking();
       refuseIfReadOnly(held.business, held.matter);
@@ -179,6 +179,11 @@ export const WORKING_ROUTES: RouteDefinition[] = [
         },
         user.userId,
         query.note === undefined || query.note === '' ? null : query.note,
+        {
+          how: 'app',
+          role: actingAt(held.place).role,
+          assignmentId: actingAt(held.place).assignmentId,
+        },
       );
       const [updated] = await documents(tx)
         .where('id', paper.id)

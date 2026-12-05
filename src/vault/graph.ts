@@ -25,6 +25,7 @@ interface GraphDriveItem {
   webUrl?: string;
   lastModifiedDateTime?: string;
   createdDateTime?: string;
+  lastModifiedBy?: GraphIdentitySet;
   deleted?: { state?: string };
   file?: {
     hashes?: { sha256Hash?: string };
@@ -39,6 +40,26 @@ interface GraphVersionItem {
   id: string;
   size?: number;
   lastModifiedDateTime?: string;
+  lastModifiedBy?: GraphIdentitySet;
+}
+
+/** Who Microsoft says saved an item: a person's display name and, for a work account, its mail. */
+interface GraphIdentitySet {
+  user?: { displayName?: string; email?: string };
+}
+
+/** Adds `savedBy` only when Microsoft named someone (strict optional properties). */
+function withSavedBy(set: GraphIdentitySet | undefined): Pick<VaultVersion, 'savedBy'> {
+  const savedBy = savedByOf(set);
+  return savedBy === undefined ? {} : { savedBy };
+}
+
+/** The account that saved a version, as the vault reports it, or nothing when Microsoft says nothing. */
+function savedByOf(set: GraphIdentitySet | undefined): VaultVersion['savedBy'] {
+  const user = set?.user;
+  if (user === undefined || (user.displayName === undefined && user.email === undefined))
+    return undefined;
+  return { name: user.displayName ?? null, email: user.email ?? null };
 }
 
 function siteKey(site: Site): string {
@@ -186,6 +207,7 @@ export function microsoftGraphVaults(
       size: item.size ?? knownBytes?.length ?? 0,
       fingerprint,
       savedAt: new Date(item.lastModifiedDateTime ?? item.createdDateTime ?? Date.now()),
+      ...withSavedBy(item.lastModifiedBy),
     };
   }
 
@@ -364,6 +386,7 @@ export function microsoftGraphVaults(
           size: v.size ?? bytes.length,
           fingerprint: fingerprintOf(bytes),
           savedAt: new Date(v.lastModifiedDateTime ?? current.lastModifiedDateTime ?? Date.now()),
+          ...withSavedBy(v.lastModifiedBy),
         });
       }
       return out;

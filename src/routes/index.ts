@@ -5,6 +5,7 @@ import { CHANGE_ROUTES } from './changes';
 import { CONNECTION_ROUTES } from './connections';
 import { DOCUMENT_ROUTES } from './documents';
 import { HISTORY_ROUTES } from './history';
+import { FILE_HISTORY_ROUTES } from './file-history';
 import { INBOX_ROUTES } from './inbox';
 import { lists } from './lists';
 import { LEGACY_ROUTES } from './legacy';
@@ -50,4 +51,5 @@ export const OFFICE_ROUTES: readonly RouteDefinition[] = [
   ...LOGIN_ROUTES,
   ...LEGACY_ROUTES,
   ...HISTORY_ROUTES,
+  ...FILE_HISTORY_ROUTES,
 ];

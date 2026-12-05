@@ -82,7 +82,7 @@ export const CHANGE_ROUTES: RouteDefinition[] = [
     permission: 'office.document.edit',
     kind: 'act',
     input: { params: z.object({ id: input.id() }) },
-    async work({ tx, user, now, params, access, record, vault }) {
+    async work({ tx, user, now, params, access, record, vault, actingAt }) {
       const { paper, business, matter, place } = await lockPaper(tx, params.id, access);
       if (paper.room !== 'working') {
         throw new Refusal(
@@ -94,6 +94,7 @@ export const CHANGE_ROUTES: RouteDefinition[] = [
       refuseIfReadOnly(business, matter);
 
       const editLink = await vault.editLink(paper.vault_item_id);
+      const grant = actingAt(place);
       const [session] = await editSessions(tx)
         .insert({
           org_id: paper.org_id,
@@ -101,6 +102,8 @@ export const CHANGE_ROUTES: RouteDefinition[] = [
           document_id: paper.id,
           user_id: user.userId,
           opened_at: now,
+          assignment_id: grant.assignmentId,
+          role: grant.role,
         })
         .returning<SessionRow[]>('*');
       if (session === undefined) throw new Error('The editing session was not written.');

@@ -31,7 +31,13 @@ interface Kept {
   room: Room;
   folder: string;
   name: string;
-  versions: { versionId: string; size: number; fingerprint: string; savedAt: string }[];
+  versions: {
+    versionId: string;
+    size: number;
+    fingerprint: string;
+    savedAt: string;
+    savedBy?: { name: string | null; email: string | null };
+  }[];
 }
 
 interface Index {
@@ -77,6 +83,7 @@ function standinVault(root: string): Vault {
       size: newest.size,
       fingerprint: newest.fingerprint,
       savedAt: new Date(newest.savedAt),
+      ...(newest.savedBy === undefined ? {} : { savedBy: newest.savedBy }),
     };
   };
   const taken = (index: Index, where: Where, butNot?: string): boolean =>
@@ -111,11 +118,11 @@ function standinVault(root: string): Vault {
       return Promise.resolve(show(itemId, kept));
     },
 
-    save(itemId, bytes, at) {
+    save(itemId, bytes, at, by) {
       const index = load();
       const kept = index.items[itemId];
       if (kept === undefined) return Promise.reject(noSuchFile());
-      const next = version(bytes, at);
+      const next = { ...version(bytes, at), ...(by === undefined ? {} : { savedBy: by }) };
       writeBlob(itemId, next.versionId, bytes);
       kept.versions.push(next);
       logged(index, itemId, kept.room, 'saved');

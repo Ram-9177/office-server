@@ -44,6 +44,10 @@ export interface AiClient {
     diffLines: { kind: string; before: string | null; after: string | null }[];
     authors: string[];
   }): Promise<string>;
+  /** Two or three plain sentences on what a paper says: who, what, amounts and dates (Batch 17). */
+  summarise(input: { title: string; text: string }): Promise<string>;
+  /** Rewrites a passage as a person asked, keeping the facts; gives the new passage only (Batch 17). */
+  rewrite(input: { title: string; passage: string; ask: string }): Promise<string>;
 }
 
 const KNOWN_TYPE_SET = new Set<string>(DOC_TYPE_KEYS);
@@ -153,6 +157,18 @@ export function standinAiClient(): AiClient {
       const by = authors.length > 0 ? ` by ${authors.join(', ')}` : '';
       return Promise.resolve(`${title}: ${body}${by}.`.slice(0, 300));
     },
+    summarise({ text }) {
+      // Without an AI: the paper's first sentences, so a summary line is never invented.
+      const plain = text.replace(/\s+/g, ' ').trim();
+      const first = plain
+        .split(/(?<=[.!?])\s/)
+        .slice(0, 2)
+        .join(' ');
+      return Promise.resolve(first.slice(0, 400));
+    },
+    rewrite({ passage }) {
+      return Promise.resolve(passage);
+    },
   };
 }
 
@@ -227,6 +243,20 @@ export function aiClientFromSettings(settings: AiSettings, fetchFn: FetchLike = 
         `Paper: ${input.title}\nAuthors: ${input.authors.join(', ')}\nDiffs: ${JSON.stringify(input.diffLines.slice(0, 20))}`,
       );
       return (draft || (await fallback.summariseChanges(input))).slice(0, 300);
+    },
+    async summarise(input) {
+      const said = await complete(
+        'You summarise an office paper for the Chairman of a group of institutions. Write two or three plain sentences: who it is from or to, what it asks or decides, and every amount and date it names. No opinions, no headings.',
+        `Title: ${input.title}\n\n${input.text.slice(0, 12000)}`,
+      );
+      return (said || (await fallback.summarise(input))).slice(0, 800);
+    },
+    async rewrite(input) {
+      const said = await complete(
+        'You edit one passage of an office letter. Do what the person asks and keep every fact, name, amount and date unless they ask to change it. Answer with the new passage only: no quotes, no notes.',
+        `Paper: ${input.title}\nPassage: ${input.passage}\nAsk: ${input.ask}`,
+      );
+      return said.trim() === '' ? input.passage : said.trim().slice(0, 4000);
     },
   };
 }

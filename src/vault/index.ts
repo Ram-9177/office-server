@@ -32,6 +32,8 @@ export interface VaultVersion {
   /** The SHA-256 of the content, in hex. */
   fingerprint: string;
   savedAt: Date;
+  /** The Microsoft account that saved this version, as Microsoft names it, when it says. */
+  savedBy?: { name: string | null; email: string | null };
 }
 
 /** A file as the vault holds it now: where it is, and its newest version. */
@@ -63,7 +65,13 @@ export interface Vault {
   /** Puts a new file in a room. A name that is taken in that folder is refused. */
   put(where: Where, bytes: Buffer, at: Date): Promise<VaultFile>;
   /** Saves new content over a file: a new version of the same item. */
-  save(itemId: string, bytes: Buffer, at: Date): Promise<VaultFile>;
+  /** `by`: only the stand-in keeps it, to play a save made in Word under a Microsoft account. */
+  save(
+    itemId: string,
+    bytes: Buffer,
+    at: Date,
+    by?: { name: string | null; email: string | null },
+  ): Promise<VaultFile>;
   /** The content of a file: its newest version, or the one named. */
   read(itemId: string, versionId?: string): Promise<Buffer>;
   stat(itemId: string): Promise<VaultFile | undefined>;

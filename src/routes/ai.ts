@@ -42,7 +42,21 @@ import { extractText } from '../text/extract';
  * the office's own connection, while an admin has it switched on in Admin → Connections (Batch 16).
  * Off, or a key this server cannot open: the offline helper, as before.
  */
-async function runtimeAiClient(tx: Knex.Transaction, campusId: string): Promise<AiClient> {
+/** The AI as connected now, and whether a real one is on (off: the stand-in, which invents nothing). */
+export async function runtimeAi(
+  tx: Knex.Transaction,
+  campusId: string,
+): Promise<{ client: AiClient; on: boolean }> {
+  const env = process.env.AI_PROVIDER?.trim();
+  if (env === 'openai' || env === 'gemini' || env === 'claude') {
+    return { client: await runtimeAiClient(tx, campusId), on: true };
+  }
+  const row = await connectionOf(tx, campusId, 'ai');
+  const on = row?.enabled === true && secretOf(row) !== undefined;
+  return { client: await runtimeAiClient(tx, campusId), on };
+}
+
+export async function runtimeAiClient(tx: Knex.Transaction, campusId: string): Promise<AiClient> {
   const provider = process.env.AI_PROVIDER?.trim();
   const key = process.env.AI_API_KEY?.trim();
   if (provider === 'openai' || provider === 'gemini' || provider === 'claude') {

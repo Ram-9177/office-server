@@ -52,6 +52,21 @@ export interface VersionRow {
   saved_at: Date;
   saved_by: string | null;
   note: string | null;
+  how: VersionHow | null;
+  saved_role: string | null;
+  saved_assignment_id: string | null;
+  word_account: string | null;
+}
+
+/** How a version came: dropped into the Inbox, saved in the app, saved in Word, changed in the preview, or with the AI. */
+export type VersionHow = 'inbox' | 'app' | 'word' | 'preview' | 'ai';
+
+/** Who saved a version beyond the person: the role they worked as, and the Microsoft account Word used. */
+export interface SavedAs {
+  how?: VersionHow;
+  role?: string | null;
+  assignmentId?: string | null;
+  wordAccount?: string | null;
 }
 
 export const documents = (tx: Knex.Transaction) => tx.withSchema('office').table('documents');
@@ -209,6 +224,7 @@ export async function addVersion(
   file: { versionId: string; fingerprint: string; size: number; savedAt: Date },
   savedBy: string | null,
   note: string | null = null,
+  as: SavedAs = {},
 ): Promise<VersionRow> {
   await documents(tx).where('id', document.id).forUpdate().first('id');
   const [{ last } = { last: 0 }] = await versions(tx)
@@ -226,6 +242,10 @@ export async function addVersion(
       saved_at: file.savedAt,
       saved_by: savedBy,
       note,
+      how: as.how ?? null,
+      saved_role: as.role ?? null,
+      saved_assignment_id: as.assignmentId ?? null,
+      word_account: as.wordAccount ?? null,
     })
     .returning<VersionRow[]>('*');
   if (made === undefined) throw new Error('The version was not written.');

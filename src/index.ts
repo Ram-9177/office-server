@@ -19,6 +19,8 @@ import { keyFrom } from './connections/seal';
 import { useSealingKey } from './connections/store';
 import { connectedVaults } from './connections/vault';
 import { instanceReader } from './setup/instance';
+import { startTick } from './tick';
+import { afterEachBeat } from './services/beat-jobs';
 import type { Office } from './signin/routes';
 
 /**
@@ -116,8 +118,22 @@ function main(): void {
     console.log(`office-server is listening on port ${config.port} (${config.nodeEnv})`);
   });
 
+  // The heartbeat: Word saves come in by themselves, once a minute (Batch 17).
+  const office = parts.signIn?.office;
+  const heartbeat =
+    parts.vault === undefined || office === undefined
+      ? undefined
+      : startTick({
+          db: parts.db,
+          vaults: parts.vault,
+          clock: parts.clock ?? systemClock,
+          office,
+          afterBeat: afterEachBeat,
+        });
+
   // When the server is asked to stop: take no new calls, let the ones in hand finish, close the database.
   const stop = (): void => {
+    heartbeat?.stop();
     server.close(() => {
       void Promise.all([parts.db.destroy(), parts.dev?.bench?.admin.destroy()]).finally(() =>
         process.exit(0),

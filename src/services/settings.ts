@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { Knex } from 'knex';
 import type { ZodType } from 'zod';
 import type { Grant, Place } from '../access';
@@ -49,7 +50,20 @@ export function defineSettings<D extends Record<string, SettingDefinition>>(
 }
 
 /** Office's own settings. Step 1.2 registers the thirteen of BRD section 8; each later step adds its own. */
-export const OFFICE_SETTINGS = defineSettings({});
+export const OFFICE_SETTINGS = defineSettings({
+  'edit.visit_hours': {
+    label:
+      'Hours after "Open in Word" that a save in Word still belongs to that person (default 8)',
+    value: z.number().int().min(1).max(24),
+  },
+  'ai.confidential': {
+    label: 'May the AI read papers of the Confidential room (default no)',
+    value: z.boolean(),
+  },
+});
+
+/** The value each Office setting takes when nobody has set it. */
+export const SETTING_DEFAULTS = { 'edit.visit_hours': 8, 'ai.confidential': false } as const;
 
 const values = (tx: Knex.Transaction) => tx.withSchema('office').table('setting_values');
 

@@ -348,6 +348,7 @@ export const INBOX_ROUTES: RouteDefinition[] = [
         },
         arrival.arrived_by,
         'As it arrived',
+        { how: 'inbox' },
       );
       await arrivals(tx).where('id', arrival.id).update({
         state: 'filed',
