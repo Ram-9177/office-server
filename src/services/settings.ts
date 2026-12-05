@@ -60,10 +60,18 @@ export const OFFICE_SETTINGS = defineSettings({
     label: 'May the AI read papers of the Confidential room (default no)',
     value: z.boolean(),
   },
+  'mail.most_mb': {
+    label: 'The largest file, in MB, that is sent by mail through Power Automate (default 20)',
+    value: z.number().int().min(1).max(100),
+  },
 });
 
 /** The value each Office setting takes when nobody has set it. */
-export const SETTING_DEFAULTS = { 'edit.visit_hours': 8, 'ai.confidential': false } as const;
+export const SETTING_DEFAULTS = {
+  'edit.visit_hours': 8,
+  'ai.confidential': false,
+  'mail.most_mb': 20,
+} as const;
 
 const values = (tx: Knex.Transaction) => tx.withSchema('office').table('setting_values');
 

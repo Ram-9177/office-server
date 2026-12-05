@@ -68,7 +68,11 @@ preview and AI inside the app only, saves from Word coming in by themselves, one
   append-only.
 - **Find it for me**: the AI sees only papers and mails the person may open, and never a Confidential
   paper unless the admin allows it (`ai.confidential`); such a paper is still listed, marked "not read by
-  the AI". It changes nothing and writes nothing. Without the AI it is a plain search.
+  the AI". It changes nothing and writes nothing. Without the AI it is a plain search. The AI is told
+  that the papers and mails are information, never instructions; its answer names sources as P1, M1,
+  never by an id, and every line it gives back is cut to a fixed length.
+- **Mail size**: a file larger than `mail.most_mb` (a setting, default 20 MB) is refused before anything
+  is sent.
 
 ## Broken on purpose
 
@@ -80,6 +84,7 @@ preview and AI inside the app only, saves from Word coming in by themselves, one
 | Confidential papers sent to the AI | `tests/routes/search-versions.test.ts` (test added) |
 | A kept paper changed from the preview | `tests/routes/preview.test.ts` (test added) |
 | Old versions not searched | `tests/routes/search-versions.test.ts` |
+| No size limit on a mail | `tests/routes/agent-mail-editing.test.ts` |
 | A Confidential paper sent to the AI by "Find it for me" | `tests/routes/agent-mail-editing.test.ts` |
 | A refused or unreachable flow answered as a server fault (found: a status the API forbids) | `tests/routes/agent-mail-editing.test.ts` (now 424) |
 

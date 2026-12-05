@@ -526,6 +526,21 @@ export const OUTGOING_ROUTES: RouteDefinition[] = [
         );
       }
       const file = await outgoingFile(tx, vault, user.campusId, paper, body);
+      const mostMb =
+        (await readSetting(
+          tx,
+          OFFICE_SETTINGS,
+          'mail.most_mb',
+          { campusId: user.campusId, businessId: null },
+          now,
+        )) ?? SETTING_DEFAULTS['mail.most_mb'];
+      if (file.bytes.length > mostMb * 1024 * 1024) {
+        throw new Refusal(
+          413,
+          'TOO_BIG_TO_MAIL',
+          `This file is larger than ${mostMb} MB, the most the office sends by mail. Send the app's link instead, or ask the admin to raise the limit.`,
+        );
+      }
       let sent: Response;
       try {
         sent = await outboundFetch(address, {

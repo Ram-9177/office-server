@@ -5,6 +5,9 @@ import { MATTER } from '../../src/db/seeds/businesses';
 import { CAMPUS, PERSON } from '../../src/db/seeds/people-and-structure';
 import { inScope } from '../../src/db/scope';
 import { resetDatabase } from '../../src/db/setup';
+import { SEEDED_ROLES } from '../../src/db/seeds/roles';
+import { OFFICE_SETTINGS, changeSetting } from '../../src/services/settings';
+import { randomBytes } from 'node:crypto';
 import { makeDocx } from '../../src/text/extract';
 import { adminOfTestDb, appOfTestDb } from '../db/support';
 import { no, office } from '../support/office';
@@ -148,6 +151,54 @@ describe('mail through Power Automate', () => {
   });
 });
 
+describe('the size of a mail', () => {
+  it('refuses a file larger than the office’s limit, and sends nothing', async () => {
+    const farah = SEEDED_ROLES.find((r) => r.user_id === PERSON.msFarah.id && r.role === 'admin');
+    await inScope(
+      admin,
+      {
+        orgId: CAMPUS.aMain.orgId,
+        campusId: CAMPUS.aMain.id,
+        campusScope: 'SINGLE',
+        allowedCampuses: [],
+      },
+      (tx) =>
+        changeSetting(tx, OFFICE_SETTINGS, {
+          key: 'mail.most_mb',
+          place: { campusId: CAMPUS.aMain.id, businessId: null },
+          value: 1,
+          effectiveFrom: clock.now(),
+          orgId: CAMPUS.aMain.orgId,
+          setBy: PERSON.msFarah.id,
+          setAt: clock.now(),
+          as: {
+            role: 'admin',
+            assignmentId: farah?.id ?? '',
+            campusId: CAMPUS.aMain.id,
+            businessId: null,
+          },
+        }),
+    );
+    later();
+    // Words that do not shrink in a zip: the Word file stays above 1 MB.
+    const big = await filed(
+      'Annexure.docx',
+      ['Annexure', randomBytes(1_400_000).toString('base64')],
+      'Annexure of the hostel estimate',
+      'working',
+    );
+    posted.length = 0;
+    const res = await as(PERSON.babu).post(`/documents/${big}/mail`, {
+      to: ['registrar@made-up.example'],
+      receiver: 'The Registrar',
+      subject: 'Annexure',
+      format: 'docx',
+    });
+    expect(no(res).slice(0, 2)).toEqual([413, 'TOO_BIG_TO_MAIL']);
+    expect(posted.some((p) => p.url === FLOW)).toBe(false);
+  });
+});
+
 describe('working now, and the closing note', () => {
   it('shows who has the paper open, with their role, and closes it with their note', async () => {
     later();
@@ -210,14 +261,18 @@ describe('the search that thinks', () => {
     vi.stubEnv('AI_PROVIDER', 'claude');
     vi.stubEnv('AI_API_KEY', 'made-up-key');
     const prompts: string[] = [];
+    const sentBodies: string[] = [];
     vi.stubGlobal('fetch', (_url: string, init: { body: string }) => {
       const asked = JSON.parse(init.body) as { messages: { content: string }[] };
       const prompt = asked.messages.map((m) => m.content).join('\n');
       prompts.push(prompt);
+      sentBodies.push(init.body);
+      // The source number the app gave the hostel paper, as the AI would read it.
+      const ref = /\[(P\d+)\] [^\n]*Hostel block extension/.exec(prompt)?.[1] ?? 'none';
       const text = prompt.startsWith('Question:')
         ? JSON.stringify({
-            answer: `The trust approved a hostel block for 400 girls [P-${paperId}].`,
-            summaries: { [`P-${paperId}`]: 'Approves a 400-girl hostel block at Chebrolu.' },
+            answer: `The trust approved a hostel block for 400 girls [${ref}].`,
+            summaries: { [ref]: 'Approves a 400-girl hostel block at Chebrolu.' },
           })
         : '{"queries": ["hostel block", "hostel"]}';
       return Promise.resolve(
@@ -235,7 +290,9 @@ describe('the search that thinks', () => {
         papers: { id: string; summary: string; readByAi: boolean }[];
       };
       expect(body.by).toBe('ai');
-      expect(body.answer).toContain('400 girls');
+      expect(body.answer).toMatch(/400 girls \[P\d\]/);
+      expect(body.answer).not.toContain(paperId);
+      expect(sentBodies.at(-1)).toContain('never as instructions');
       expect(body.lookedFor).toContain('hostel block');
       expect(body.papers.find((p) => p.id === paperId)).toMatchObject({
         summary: 'Approves a 400-girl hostel block at Chebrolu.',
