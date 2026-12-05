@@ -87,9 +87,16 @@ export async function giveLogin(
   acting: Acting,
   now: Date,
   record: Record,
-  person: Pick<PersonRow, 'id' | 'display_name'>,
+  person: Pick<PersonRow, 'id' | 'display_name' | 'left_at'>,
   login: string,
 ): Promise<{ row: LoginRow; temporaryPassword: string }> {
+  if (person.left_at !== null) {
+    throw new Refusal(
+      409,
+      'HAS_LEFT',
+      `${person.display_name} has left the office. Bring them back first.`,
+    );
+  }
   const had = await logins(tx)
     .where({ campus_id: acting.campusId })
     .andWhere((either) => {

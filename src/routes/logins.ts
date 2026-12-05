@@ -186,6 +186,16 @@ export const LOGIN_ROUTES: RouteDefinition[] = [
       if (row.user_id === user.userId) {
         throw new Refusal(403, 'OWN_LOGIN', 'You cannot switch off your own login.');
       }
+      if (body.on) {
+        const person = await personOf(tx, user.campusId, row.user_id);
+        if (person.left_at !== null) {
+          throw new Refusal(
+            409,
+            'HAS_LEFT',
+            `${person.display_name} has left the office. Bring them back first.`,
+          );
+        }
+      }
       if ((row.off_at === null) === body.on) {
         unchanged();
         return { status: 200, body: showLogin(row, now) };

@@ -196,6 +196,8 @@ describe('PATCH /people/:id, leave and return: the admin keeps people up to date
     expect(no(await farah().post('/roles', { userId: made.id, role: 'staff' }))[1]).toBe(
       'HAS_LEFT',
     );
+    const loginId = (card as unknown as { login: { id: string } }).login.id;
+    expect(no(await farah().post(`/logins/${loginId}/switch`, { on: true }))[1]).toBe('HAS_LEFT');
     expect(column(await farah().get('/people?show=here&pageSize=100'))).not.toContain(
       'Leaving Soon',
     );
