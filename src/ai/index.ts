@@ -14,7 +14,7 @@ export interface SuggestedTags {
   docDate: string | null;
   refNo: string | null;
   summary: string | null;
-  source: 'standin' | 'openai' | 'gemini' | 'cache';
+  source: 'standin' | 'claude' | 'openai' | 'gemini' | 'cache';
 }
 
 export interface AskCitation {
@@ -162,49 +162,7 @@ export function aiClientFromSettings(settings: AiSettings, fetchFn: FetchLike = 
     return standinAiClient();
   }
   const fallback = standinAiClient();
-  const apiKey = settings.apiKey.reveal();
-
-  async function complete(system: string, userPrompt: string): Promise<string> {
-    if (settings.provider === 'openai') {
-      const url =
-        (settings.baseUrl ?? 'https://api.openai.com/v1').replace(/\/+$/, '') + '/chat/completions';
-      const res = await fetchFn(url, {
-        method: 'POST',
-        headers: externalApiHeaders(apiKey, { 'Content-Type': 'application/json' }),
-        body: JSON.stringify({
-          model: settings.model,
-          temperature: 0.1,
-          messages: [
-            { role: 'system', content: system },
-            { role: 'user', content: userPrompt },
-          ],
-        }),
-      });
-      if (!res.ok) throw new Error(`AI provider returned status ${res.status}.`);
-      const data = (await res.json()) as {
-        choices?: { message?: { content?: string } }[];
-      };
-      return data.choices?.[0]?.message?.content?.trim() ?? '';
-    }
-
-    const base = (settings.baseUrl ?? 'https://generativelanguage.googleapis.com/v1beta').replace(
-      /\/+$/,
-      '',
-    );
-    const url = `${base}/models/${encodeURIComponent(settings.model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const res = await fetchFn(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: `${system}\n\n${userPrompt}` }] }],
-      }),
-    });
-    if (!res.ok) throw new Error(`Gemini returned status ${res.status}.`);
-    const data = (await res.json()) as {
-      candidates?: { content?: { parts?: { text?: string }[] } }[];
-    };
-    return data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? '';
-  }
+  const complete = aiCompleter(settings, fetchFn);
 
   return {
     async suggestTags(input) {
@@ -270,5 +228,86 @@ export function aiClientFromSettings(settings: AiSettings, fetchFn: FetchLike = 
       );
       return (draft || (await fallback.summariseChanges(input))).slice(0, 300);
     },
+  };
+}
+
+/** The default model of each provider, when the admin names none. */
+export const DEFAULT_MODEL = {
+  claude: 'claude-haiku-5-5',
+  openai: 'gpt-4o-mini',
+  gemini: 'gemini-2.0-flash',
+} as const;
+
+/**
+ * One question to the provider, one answer back. The key goes only in the request's own header (Claude,
+ * OpenAI) or address (Gemini, its documented way): never in a log or an error.
+ */
+export function aiCompleter(
+  settings: AiSettings,
+  fetchFn: FetchLike = fetch,
+): (system: string, userPrompt: string) => Promise<string> {
+  const apiKey = settings.apiKey?.reveal() ?? '';
+  return async function complete(system: string, userPrompt: string): Promise<string> {
+    if (settings.provider === 'claude') {
+      const url =
+        (settings.baseUrl ?? 'https://api.anthropic.com/v1').replace(/\/+$/, '') + '/messages';
+      const res = await fetchFn(url, {
+        method: 'POST',
+        headers: {
+          'x-api-key': apiKey,
+          'anthropic-version': '2023-06-01',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: settings.model,
+          max_tokens: 1024,
+          temperature: 0.1,
+          system,
+          messages: [{ role: 'user', content: userPrompt }],
+        }),
+      });
+      if (!res.ok) throw new Error(`Claude returned status ${res.status}.`);
+      const data = (await res.json()) as { content?: { type?: string; text?: string }[] };
+      return (data.content?.find((part) => part.type === 'text')?.text ?? '').trim();
+    }
+    if (settings.provider === 'openai') {
+      const url =
+        (settings.baseUrl ?? 'https://api.openai.com/v1').replace(/\/+$/, '') + '/chat/completions';
+      const res = await fetchFn(url, {
+        method: 'POST',
+        headers: externalApiHeaders(apiKey, { 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          model: settings.model,
+          temperature: 0.1,
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: userPrompt },
+          ],
+        }),
+      });
+      if (!res.ok) throw new Error(`AI provider returned status ${res.status}.`);
+      const data = (await res.json()) as {
+        choices?: { message?: { content?: string } }[];
+      };
+      return data.choices?.[0]?.message?.content?.trim() ?? '';
+    }
+
+    const base = (settings.baseUrl ?? 'https://generativelanguage.googleapis.com/v1beta').replace(
+      /\/+$/,
+      '',
+    );
+    const url = `${base}/models/${encodeURIComponent(settings.model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const res = await fetchFn(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: `${system}\n\n${userPrompt}` }] }],
+      }),
+    });
+    if (!res.ok) throw new Error(`Gemini returned status ${res.status}.`);
+    const data = (await res.json()) as {
+      candidates?: { content?: { parts?: { text?: string }[] } }[];
+    };
+    return data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? '';
   };
 }

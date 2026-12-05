@@ -36,7 +36,7 @@ describe('setting up a real office', () => {
       clock,
       signIn: {
         privateKey: platform.privateKey,
-        office: { orgId: done.orgId, campusId: done.campusId },
+        office: () => Promise.resolve({ orgId: done.orgId, campusId: done.campusId }),
         passMinutes: 480,
       },
     });

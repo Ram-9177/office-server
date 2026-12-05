@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { keyFrom } from './connections/seal';
 import { Secret } from './secret';
 
 /** The names the server itself reads from the environment. */
@@ -28,6 +29,8 @@ export const SERVER_ENV_NAMES = [
   'AI_API_KEY',
   'AI_MODEL',
   'AI_BASE_URL',
+  'SETTINGS_KEY',
+  'SETUP_TOKEN',
 ] as const;
 /** The names only the `db:` commands and the tests read. The server never sees them. */
 export const TOOL_ENV_NAMES = [
@@ -87,8 +90,9 @@ export type VaultSettings = { kind: 'standin'; dir: string } | { kind: 'microsof
  */
 export interface SignInSettings {
   privateKeyPath: string;
-  orgId: string;
-  campusId: string;
+  /** The office, when the server's file names it. Otherwise it comes from the setup in the app. */
+  orgId?: string;
+  campusId?: string;
   passMinutes: number;
 }
 
@@ -103,7 +107,7 @@ export interface MicrosoftVaultSettings {
 }
 
 export interface AiSettings {
-  provider: 'standin' | 'openai' | 'gemini';
+  provider: 'standin' | 'claude' | 'openai' | 'gemini';
   apiKey?: Secret;
   model: string;
   baseUrl?: string;
@@ -118,6 +122,10 @@ export interface Config {
   microsoft?: MicrosoftVaultSettings;
   ai: AiSettings;
   signIn?: SignInSettings;
+  /** Seals what an admin pastes in Admin → Connections. Never leaves the server. */
+  settingsKey: Secret;
+  /** Opens the first-visit setup page. Without it, the office cannot be set up from the app. */
+  setupToken?: Secret;
 }
 
 /** Thrown when the environment is wrong. The message names what to fix and never repeats a value. */
@@ -147,6 +155,8 @@ const LOCAL = {
   // On a laptop the files are kept in this folder, which is never in Git.
   vault: 'standin' as const,
   vaultDir: '.vault',
+  // Seals pasted keys on a laptop and in the tests. A real server makes its own at install.
+  settingsKey: Buffer.alloc(32, 7).toString('base64'),
 };
 const TOOLS = 'The database command cannot run.';
 const NAME_RULE = 'a plain name: a small letter, then small letters, digits and underscores';
@@ -298,14 +308,14 @@ function readMicrosoft(reader: Reader): MicrosoftVaultSettings | undefined {
   };
 }
 
-const aiProviderSchema = z.enum(['standin', 'openai', 'gemini']);
+const aiProviderSchema = z.enum(['standin', 'claude', 'openai', 'gemini']);
 
 function readAi(reader: Reader): AiSettings {
   const provider = reader.optional(
     'AI_PROVIDER',
     aiProviderSchema,
     'standin',
-    'standin, openai or gemini',
+    'standin, claude, openai or gemini',
   );
   const rawKey = reader.read('AI_API_KEY');
   const model = reader.optional('AI_MODEL', pathSchema, 'gpt-4o-mini', 'a valid model name');
@@ -337,18 +347,24 @@ function readSignIn(reader: Reader): SignInSettings | undefined {
     }
     return undefined;
   }
-  const id = (name: 'OFFICE_ORG_ID' | 'OFFICE_CAMPUS_ID'): string => {
-    const raw = reader.read(name);
-    if (raw === undefined || !uuidSchema.safeParse(raw).success) {
-      reader.problems.push(`${name} must be the id of the office, as a UUID, when sign-in is on.`);
-      return '';
+  const orgId = reader.read('OFFICE_ORG_ID');
+  const campusId = reader.read('OFFICE_CAMPUS_ID');
+  // Both, or neither: with neither, the office comes from the setup in the app.
+  if ((orgId === undefined) !== (campusId === undefined)) {
+    reader.problems.push('Set OFFICE_ORG_ID and OFFICE_CAMPUS_ID together, or neither.');
+  }
+  for (const [name, raw] of [
+    ['OFFICE_ORG_ID', orgId],
+    ['OFFICE_CAMPUS_ID', campusId],
+  ] as const) {
+    if (raw !== undefined && !uuidSchema.safeParse(raw).success) {
+      reader.problems.push(`${name} must be the id of the office, as a UUID.`);
     }
-    return raw;
-  };
+  }
+  const named = orgId !== undefined && campusId !== undefined;
   return {
     privateKeyPath: pathSchema.safeParse(privateKeyPath).success ? privateKeyPath : '',
-    orgId: id('OFFICE_ORG_ID'),
-    campusId: id('OFFICE_CAMPUS_ID'),
+    ...(named ? { orgId, campusId } : {}),
     passMinutes: reader.optional(
       'SIGNIN_PASS_MINUTES',
       minutesSchema,
@@ -391,6 +407,14 @@ export function loadConfig(env: Env): Config {
   const microsoft = readMicrosoft(reader);
   const ai = readAi(reader);
   const signIn = readSignIn(reader);
+  const rawKey = reader.value('SETTINGS_KEY', z.string(), LOCAL.settingsKey, '32 bytes in base64');
+  if (keyFrom(rawKey) === undefined) {
+    reader.problems.push('SETTINGS_KEY must be 32 bytes in base64 (openssl rand -base64 32).');
+  }
+  const setupToken = reader.read('SETUP_TOKEN');
+  if (setupToken !== undefined && setupToken.length < 32) {
+    reader.problems.push('SETUP_TOKEN must be at least 32 letters long (openssl rand -hex 24).');
+  }
   reader.done();
   return {
     nodeEnv: reader.nodeEnv,
@@ -401,6 +425,8 @@ export function loadConfig(env: Env): Config {
     ...(microsoft === undefined ? {} : { microsoft }),
     ai,
     ...(signIn === undefined ? {} : { signIn }),
+    settingsKey: new Secret(rawKey),
+    ...(setupToken === undefined ? {} : { setupToken: new Secret(setupToken) }),
   };
 }
 

@@ -99,6 +99,9 @@ describe('where things live', () => {
         'ai_connections',
         'ai_calls',
         'ai_cache',
+        // Set up and connect from the app (Batch 16).
+        'instance',
+        'connections',
       ].sort(),
     );
   });

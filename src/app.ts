@@ -1,3 +1,4 @@
+import { setupRouter, type SetupParts } from './setup/routes';
 import { signInRouter, type SignInParts } from './signin/routes';
 import express, { type Express } from 'express';
 import type { Knex } from 'knex';
@@ -33,6 +34,8 @@ export interface AppParts {
   vault?: Vaults;
   /** The office's own sign-in. Without it, `/signin` does not exist and passes come from elsewhere. */
   signIn?: SignInParts;
+  /** The first-visit setup page's addresses (Batch 16). Without it, `/setup` does not exist. */
+  setup?: SetupParts;
   /** The stand-in for UOS's sign-in. Given only by a development server; see `src/dev/routes.ts`. */
   dev?: DevParts;
 }
@@ -66,6 +69,11 @@ export function buildApp(parts: AppParts): Express {
         clock: parts.clock ?? systemClock,
       }),
     );
+  }
+
+  if (parts.setup !== undefined) {
+    // The first-visit setup: nobody has a pass before the office exists, so it comes before the pass check.
+    app.use('/setup', setupRouter(parts.setup));
   }
 
   if (parts.signIn !== undefined) {

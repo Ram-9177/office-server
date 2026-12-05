@@ -20,6 +20,8 @@ describe('who sets the scope', () => {
 
   it('a scope is opened only by the wrapper of a request, the sign-in, the seeds, and the dev-only bench', () => {
     expect(sourceFilesWith(/\b(setScope|inScope)\s*\(/)).toEqual([
+      // The vault reads its own office's Microsoft connection, in that office's scope only (Batch 16).
+      'connections/store.ts',
       'db/scope.ts',
       'db/seeds/businesses.ts',
       'db/seeds/people-and-structure.ts',

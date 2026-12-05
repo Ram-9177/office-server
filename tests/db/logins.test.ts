@@ -149,7 +149,10 @@ describe("the copies of structure are read-only; people are the admin's while th
     expect(found[0]?.n).toBeGreaterThan(0);
   });
 
-  const READ_ONLY = COPIES.filter((table) => table !== 'shadow_users');
+  // People are the admin's (5 December); the office itself is made once by the first-visit setup (Batch 16).
+  const READ_ONLY = COPIES.filter(
+    (table) => table !== 'shadow_users' && table !== 'shadow_campuses',
+  );
 
   it.each(READ_ONLY)('office_app cannot add, change or remove a row in %s', async (table) => {
     expect(
@@ -177,21 +180,37 @@ describe("the copies of structure are read-only; people are the admin's while th
     );
   });
 
-  it('the rights say so too: SELECT on the copies, and INSERT and named UPDATE on people only', async () => {
+  // The first-visit setup makes the office and names it (Batch 16). Nobody removes an office, or moves it
+  // to another organisation.
+  it('office_app may add an office and change its name; never remove one or move it', async () => {
+    expect(await refusal(() => app.raw('delete from office.shadow_campuses'))).toMatch(
+      /permission denied for table/,
+    );
+    expect(await refusal(() => app.raw('update office.shadow_campuses set org_id = id'))).toMatch(
+      /permission denied for table/,
+    );
+  });
+
+  it('the rights say so too: SELECT on the copies, INSERT and named UPDATE on people and offices only', async () => {
     const rights = await rows<{ table_name: string; privilege_type: string }>(
       admin,
       `select table_name, privilege_type from information_schema.role_table_grants
         where table_schema = 'office' and grantee = 'office_app' and table_name like 'shadow\\_%'
         order by 1, 2`,
     );
-    const columns = await rows<{ column_name: string }>(
-      admin,
-      `select column_name from information_schema.column_privileges
-        where table_schema = 'office' and grantee = 'office_app' and table_name = 'shadow_users'
-          and privilege_type = 'UPDATE' order by 1`,
-    );
+    const columnsOf = (table: string) =>
+      rows<{ column_name: string }>(
+        admin,
+        `select column_name from information_schema.column_privileges
+          where table_schema = 'office' and grantee = 'office_app' and table_name = ?
+            and privilege_type = 'UPDATE' order by 1`,
+        [table],
+      );
+    const columns = await columnsOf('shadow_users');
 
     expect(rights).toEqual([
+      { table_name: 'shadow_campuses', privilege_type: 'INSERT' },
+      { table_name: 'shadow_campuses', privilege_type: 'SELECT' },
       ...READ_ONLY.map((table_name) => ({ table_name, privilege_type: 'SELECT' })),
       { table_name: 'shadow_users', privilege_type: 'INSERT' },
       { table_name: 'shadow_users', privilege_type: 'SELECT' },
@@ -201,6 +220,10 @@ describe("the copies of structure are read-only; people are the admin's while th
       'display_name',
       'email',
       'left_at',
+      'updated_at',
+    ]);
+    expect((await columnsOf('shadow_campuses')).map((row) => row.column_name)).toEqual([
+      'name',
       'updated_at',
     ]);
   });

@@ -1,7 +1,11 @@
+import type { Knex } from 'knex';
+import { connectionOf, outboundFetch, secretOf } from '../connections/store';
+import { Secret } from '../secret';
 import { z } from 'zod';
 import {
   aiCache,
   aiClientFromSettings,
+  DEFAULT_MODEL,
   standinAiClient,
   type AiClient,
   type AskCitation,
@@ -33,18 +37,36 @@ import { waitingArrival } from '../mcp/mcp-helpers';
 import { diffParagraphs, readWordTrackedChanges } from '../text/diff';
 import { extractText } from '../text/extract';
 
-function runtimeAiClient(): AiClient {
+/**
+ * The AI the office uses now. The server's file wins when it names a provider (laptops, tests); otherwise
+ * the office's own connection, while an admin has it switched on in Admin → Connections (Batch 16).
+ * Off, or a key this server cannot open: the offline helper, as before.
+ */
+async function runtimeAiClient(tx: Knex.Transaction, campusId: string): Promise<AiClient> {
   const provider = process.env.AI_PROVIDER?.trim();
   const key = process.env.AI_API_KEY?.trim();
-  if (provider === 'openai' || provider === 'gemini') {
+  if (provider === 'openai' || provider === 'gemini' || provider === 'claude') {
     return aiClientFromSettings({
       provider,
-      model: process.env.AI_MODEL?.trim() || 'gpt-4o-mini',
-      ...(key === undefined || key === '' ? {} : { apiKey: { reveal: () => key } as never }),
+      model: process.env.AI_MODEL?.trim() || DEFAULT_MODEL[provider],
+      ...(key === undefined || key === '' ? {} : { apiKey: new Secret(key) }),
       ...(process.env.AI_BASE_URL?.trim() ? { baseUrl: process.env.AI_BASE_URL.trim() } : {}),
     });
   }
-  return standinAiClient();
+  const row = await connectionOf(tx, campusId, 'ai');
+  const secret = secretOf(row);
+  const chosen = row?.settings.provider;
+  if (row?.enabled !== true || secret === undefined || chosen === undefined) {
+    return standinAiClient();
+  }
+  return aiClientFromSettings(
+    {
+      provider: chosen,
+      model: row.settings.model ?? DEFAULT_MODEL[chosen],
+      apiKey: new Secret(secret),
+    },
+    outboundFetch,
+  );
 }
 
 /**
@@ -94,7 +116,9 @@ export const AI_ROUTES: RouteDefinition[] = [
         )
         .select<{ id: string; business_id: string; title: string }[]>('id', 'business_id', 'title');
 
-      const suggested = await runtimeAiClient().suggestTags({
+      const suggested = await (
+        await runtimeAiClient(tx, user.campusId)
+      ).suggestTags({
         fileName: arrival.name,
         text,
         businesses: bizRows,
@@ -253,7 +277,9 @@ export const AI_ROUTES: RouteDefinition[] = [
         }
       }
 
-      const answer = await runtimeAiClient().askOffice({ question: body.question, hits });
+      const answer = await (
+        await runtimeAiClient(tx, user.campusId)
+      ).askOffice({ question: body.question, hits });
       unchanged();
       return { status: 200, body: answer };
     },
@@ -303,7 +329,9 @@ export const AI_ROUTES: RouteDefinition[] = [
       const tracked = doc.ext === 'docx' ? readWordTrackedChanges(bytesNew) : null;
       const authors = tracked?.authors.map((a) => a.author) ?? [];
 
-      const draft = await runtimeAiClient().summariseChanges({
+      const draft = await (
+        await runtimeAiClient(tx, user.campusId)
+      ).summariseChanges({
         title: doc.title,
         diffLines,
         authors,
