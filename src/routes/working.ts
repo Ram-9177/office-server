@@ -1,4 +1,5 @@
 import type { Knex } from 'knex';
+import { cleanFile } from '../text/clean';
 import { z } from 'zod';
 import { Refusal } from '../http/errors';
 import { input } from '../http/input';
@@ -531,7 +532,12 @@ export const WORKING_ROUTES: RouteDefinition[] = [
       return {
         status: 201,
         body: null,
-        file: { bytes: await vault.read(revision.vault_item_id), name, type: typeOf(paper.ext) },
+        // Law 7: the copy that leaves holds no tracked change, comment or name saved inside the file.
+        file: {
+          bytes: await cleanFile(await vault.read(revision.vault_item_id), paper.ext),
+          name,
+          type: typeOf(paper.ext),
+        },
       };
     },
   }),
