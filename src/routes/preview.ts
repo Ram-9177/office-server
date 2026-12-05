@@ -194,6 +194,10 @@ export const PREVIEW_ROUTES: RouteDefinition[] = [
           .trim()
           .min(2, { error: 'Say what the AI should do.' })
           .max(500, { error: 'Keep the ask under 500 letters.' }),
+        model: z
+          .string()
+          .regex(/^[A-Za-z0-9._:-]{2,80}$/, { error: 'Pick a model from the list.' })
+          .optional(),
       }),
     },
     async work({ tx, now, params, body, access, unchanged }) {
@@ -220,7 +224,7 @@ export const PREVIEW_ROUTES: RouteDefinition[] = [
           );
         }
       }
-      const ai = await runtimeAi(tx, paper.campus_id);
+      const ai = await runtimeAi(tx, paper.campus_id, body.model);
       if (!ai.on) {
         throw new Refusal(
           409,
