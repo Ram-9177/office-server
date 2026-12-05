@@ -48,6 +48,16 @@ screens of batches 1 to 3, in one commit) → `feat/batch-4` → `feat/batch-5` 
 | 12 | In-app AI (`src/ai/`, `office.ai_cache`): Ask the office with citations, fingerprint-cached tag suggestions, and change-note drafting inside Mark Final |
 | 13 | OCR, PDFs and old Office files read with the server's own programs; old files from Legacy; twins merged; the outside AI door made read-only |
 | 14 | Production build and start; setup of the real office and first admin; a year of data and a fast search; going-live steps in `deploy/` |
+| 15 | People in the app (the admin adds a person with a login and roles), the Desk look, the ONE mark, deploy files for live and staging |
+| 16 | Set up and connect from the app (Sri, 5 Dec: "no server login"): the first-visit setup page, Admin → Connections for Microsoft 365 and AI (Claude, OpenAI, Gemini) with keys pasted write-only and sealed; the server starts with none of it. Live on AWS Mumbai (`office.smru.edu.in`, `staging.office.smru.edu.in`) |
+
+## Gaps after Batch 16 (Sri asked for them, 5 Dec)
+
+A settings screen for the office's limits (law 10: the kinds of paper are still in the code); a status
+page (Microsoft, last sync, last backup, disk, certificate, version, errors); backups listed and
+downloadable in the app; a "STAGING" band; error mail through Power Automate; updates without the
+server (a button or deploys from GitHub: its own design); an off-site backup copy (blocked by the AWS
+region lock).
 
 ## Known limits (say them to Sri, do not hide them)
 

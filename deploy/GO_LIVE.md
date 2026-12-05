@@ -67,8 +67,13 @@ sudo bash deploy/first-install.sh live <tag> <tag>
 
 The code is read with one read-only GitHub deploy key per repository, kept in `/srv/office/.ssh`.
 The database passwords are made on the machine and kept in `/root/office-db-secrets`; they are never shown.
-The API is installed but not started: it waits for the `MS_*` values in each `.env`, then
-`sudo systemctl enable --now office-server` (or `office-server-staging`).
+Since Batch 16 nothing else is done on the server. The install starts the API and prints each site's
+one-time **setup link**. Open it: name the organisation and the office, and make the first admin (you
+choose the password there). Then sign in and open **Admin → Connections**: paste the Microsoft 365
+tenant id, client id and client secret, paste the SharePoint site's address, pick its library, test,
+switch on. AI inside the app is connected the same way (Claude, OpenAI or Gemini). A pasted key is
+sealed with the server's own `SETTINGS_KEY` and never shown again. Keep `SETTINGS_KEY`: without it the
+pasted keys must be pasted again.
 
 ## 1. The machine (once)
 

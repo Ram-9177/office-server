@@ -4,7 +4,8 @@
 #   sudo bash first-install.sh live v1.0.0 v1.0.0
 # It downloads and builds the code, makes the sign-in keys, writes .env (database values from
 # /root/office-db-secrets; nothing is printed), makes the tables, installs the service and the nightly
-# backup. It does NOT start the API: that waits for the Microsoft 365 values (MS_*) in .env.
+# backup, and starts the API. Microsoft 365 and AI are connected later in the app (Admin → Connections);
+# the office itself is set up from the setup link this script prints at the end (Batch 16).
 set -euo pipefail
 [ "$(id -u)" -eq 0 ] || { echo "Run with sudo." >&2; exit 1; }
 env=${1:?"Say staging or live"}; sref=${2:?"Give the office-server branch or tag"}; uref=${3:?"Give the office-ui branch or tag"}
@@ -52,17 +53,11 @@ AUTH_PUBLIC_KEY_PATH=$base/keys/signin.pub.pem
 SIGNIN_PRIVATE_KEY_PATH=$base/keys/signin.pem
 BACKUP_DIR=$base/backups
 VAULT=microsoft
-# Fill these from the Microsoft setup page, then: sudo systemctl enable --now $unit
-MS_TENANT_ID=
-MS_CLIENT_ID=
-MS_CLIENT_SECRET=
-MS_SITE_ID=
-MS_DRIVE_ID=
-# Printed by: npm run office:setup -- --file deploy/office.json
-OFFICE_ORG_ID=
-OFFICE_CAMPUS_ID=
 EOF
 fi
+# Batch 16: the key that seals what an admin pastes, and the one-time setup link's token. Made here, once.
+grep -q '^SETTINGS_KEY=.' "$envf" || echo "SETTINGS_KEY=$(openssl rand -base64 32)" >> "$envf"
+grep -q '^SETUP_TOKEN=.' "$envf" || echo "SETUP_TOKEN=$(openssl rand -hex 24)" >> "$envf"
 
 echo "== 4. Build"
 cd "$base/office-server" && as npm ci --no-audit --no-fund --loglevel=error && as npm run --silent build
@@ -72,11 +67,25 @@ as rsync -a --delete dist/ "$base/www/"
 echo "== 5. Tables"
 cd "$base/office-server" && as npm run --silent db:migrate
 
-echo "== 6. Service (installed, not started) and nightly backup (02:00/02:15 India time)"
+echo "== 6. Service (started) and nightly backup (02:00/02:15 India time)"
 cp "$base/office-server/deploy/$unit.service" /etc/systemd/system/ && systemctl daemon-reload
+systemctl enable --quiet "$unit" && systemctl restart "$unit"
 # Root's cron: only PostgreSQL's superuser sees every row (row-level security is forced).
 line="$when * * * $base/office-server/deploy/backup.sh >> $base/backups/backup.log 2>&1"
 ( crontab -l 2>/dev/null | grep -vF "$base/office-server/deploy/backup.sh" || true; echo "$line" ) | crontab -
 "$base/office-server/deploy/backup.sh" | tail -n 1
 
-echo "== Done: $env is built and its tables are made. Waiting for the MS_* values in $envf."
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  curl -fsS "http://127.0.0.1:$port/health" >/dev/null 2>&1 && break
+  sleep 2
+done
+if curl -fsS "http://127.0.0.1:$port/health" >/dev/null 2>&1; then
+  echo "== Done: $env answers on https://$host"
+else
+  echo "== $env did not answer. Its log: journalctl -u $unit -n 30" >&2
+  exit 1
+fi
+# The setup link works once, until the office is set up; then it is useless.
+if ! curl -fsS "http://127.0.0.1:$port/setup" | grep -q '"setUp":true'; then
+  echo "   Setup link (once): https://$host/setup#token=$(sed -n 's/^SETUP_TOKEN=//p' "$envf")"
+fi
