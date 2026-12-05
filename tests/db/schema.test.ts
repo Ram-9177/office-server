@@ -106,6 +106,8 @@ describe('where things live', () => {
         'version_texts',
         // The office's letterheads (Batch 17).
         'letterheads',
+        // The note a person leaves when they finish editing (Batch 17).
+        'edit_notes',
       ].sort(),
     );
   });

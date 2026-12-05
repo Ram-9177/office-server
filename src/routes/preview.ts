@@ -240,7 +240,7 @@ export const PREVIEW_ROUTES: RouteDefinition[] = [
         });
         return { status: 200, body: { suggestion } };
       } catch {
-        throw new Refusal(503, 'AI_AWAY', 'The AI did not answer. Try again in a minute.');
+        throw new Refusal(424, 'AI_AWAY', 'The AI did not answer. Try again in a minute.');
       }
     },
   }),

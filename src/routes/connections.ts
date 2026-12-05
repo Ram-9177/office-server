@@ -37,7 +37,7 @@ const PROVIDER_NAME: Record<AiProvider, string> = {
 };
 
 const kindParam = z.strictObject({
-  kind: z.enum(['microsoft', 'ai'], { error: 'Connections are microsoft or ai.' }),
+  kind: z.enum(['microsoft', 'ai', 'flow'], { error: 'Connections are microsoft, ai or flow.' }),
 });
 const anId = (what: string) =>
   z.uuid({ error: `The ${what} is a long id with dashes, as Microsoft shows it.` });
@@ -178,6 +178,35 @@ async function testMicrosoft(row: ConnectionRow): Promise<{ ok: boolean; message
   } catch (err) {
     if (err instanceof Refusal) return { ok: false, message: err.message };
     return { ok: false, message: 'Microsoft could not be reached. Try again in a minute.' };
+  }
+}
+
+/**
+ * A Power Automate flow's address (Batch 17): an https address of Microsoft's flow service, with the
+ * flow's own signature in it. It is kept sealed like a key and never shown again.
+ */
+export const FLOW_ADDRESS =
+  /^https:\/\/([a-z0-9-]+\.)+(logic\.azure\.com|powerplatform\.com|powerautomate\.com)(:443)?\/[^\s]*$/i;
+
+async function testFlow(row: ConnectionRow): Promise<{ ok: boolean; message: string }> {
+  const address = secretOf(row);
+  if (row.secret_sealed === null) return { ok: false, message: 'Paste the flow’s address first.' };
+  if (address === undefined)
+    return { ok: false, message: 'The address cannot be opened on this server. Paste it again.' };
+  try {
+    const res = await outboundFetch(address, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'test', subject: 'A test from the Chairman’s Office app' }),
+    });
+    return res.ok
+      ? { ok: true, message: 'The flow answered. Mail can be sent through it.' }
+      : {
+          ok: false,
+          message: `The flow answered ${res.status}. Check that it is switched on in Power Automate.`,
+        };
+  } catch {
+    return { ok: false, message: 'The flow could not be reached. Check the address.' };
   }
 }
 
@@ -512,6 +541,44 @@ export const CONNECTION_ROUTES: readonly RouteDefinition[] = [
     },
   }),
 
+  // Power Automate (Batch 17): the flow that sends the office's mail. The admin pastes its address.
+  route({
+    method: 'put',
+    path: '/connections/flow',
+    permission: PERMISSION,
+    kind: 'act',
+    input: {
+      body: z.strictObject({
+        address: z
+          .string()
+          .trim()
+          .max(2000, { error: 'That is longer than any flow address.' })
+          .regex(FLOW_ADDRESS, {
+            error:
+              'Paste the address of the flow’s “When an HTTP request is received” step (https://…logic.azure.com/…).',
+          }),
+      }),
+    },
+    async work({ tx, user, now, body, access, record }) {
+      const office = officeAsAWhole(user.campusId);
+      access.requireAt(office);
+      const row = await rowFor(tx, user, 'flow');
+      const saved = await change(
+        tx,
+        row,
+        { settings: {}, ...sealed(body.address, now) },
+        user.userId,
+      );
+      await record({
+        place: office,
+        recordType: 'connection',
+        recordId: saved.id,
+        change: { kind: 'flow', after: { address: `pasted, ends ${saved.secret_hint ?? ''}` } },
+      });
+      return { status: 200, body: showConnection(saved, 'flow', now) };
+    },
+  }),
+
   route({
     method: 'post',
     path: '/connections/:kind/test',
@@ -522,7 +589,12 @@ export const CONNECTION_ROUTES: readonly RouteDefinition[] = [
       const office = officeAsAWhole(user.campusId);
       access.requireAt(office);
       const row = await rowFor(tx, user, params.kind);
-      const result = params.kind === 'microsoft' ? await testMicrosoft(row) : await testAi(row);
+      const result =
+        params.kind === 'microsoft'
+          ? await testMicrosoft(row)
+          : params.kind === 'flow'
+            ? await testFlow(row)
+            : await testAi(row);
       const saved = await change(
         tx,
         row,

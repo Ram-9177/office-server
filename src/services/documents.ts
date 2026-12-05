@@ -161,7 +161,9 @@ export function showDocument(row: DocumentRow) {
   };
 }
 
-export const showVersion = (row: VersionRow & { saved_by_name?: string | null }) => ({
+export const showVersion = (
+  row: VersionRow & { saved_by_name?: string | null; summary?: string | null },
+) => ({
   n: row.n,
   size: Number(row.size),
   fingerprint: row.fingerprint,
@@ -173,6 +175,8 @@ export const showVersion = (row: VersionRow & { saved_by_name?: string | null })
   how: row.how ?? null,
   role: row.saved_role ? (OFFICE_CATALOGUE.labelOf(row.saved_role) ?? row.saved_role) : null,
   wordAccount: row.word_account ?? null,
+  // What this version says, in a line or two (Batch 17); empty until it is summarised.
+  summary: row.summary ?? null,
 });
 
 /** Another paper of the Matter that has this title and this kind of file. */

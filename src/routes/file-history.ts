@@ -72,6 +72,13 @@ export function whatWasDone(act: string, change: Record<string, unknown>): strin
     const d = change.downloaded as { letterhead?: string | null; format?: string };
     return `Downloaded it${d.letterhead ? ` on the letterhead “${d.letterhead}”` : ''}${d.format ? `, as ${d.format === 'pdf' ? 'PDF' : 'Word'}` : ''}`;
   }
+  if (change.mailed !== undefined) {
+    const m = change.mailed as { to?: string[]; register?: string };
+    return `Mailed it to ${(m.to ?? []).join(', ')}${m.register ? ` (${m.register})` : ''}`;
+  }
+  if (change.editClosed !== undefined) {
+    return `Finished working on it: “${String((change.editClosed as { note?: string }).note ?? '')}”`;
+  }
   if (change.shared !== undefined) {
     const how = (change.shared as { how?: string }).how;
     return `Shared its link${how === 'whatsapp' ? ' on WhatsApp' : how === 'mail' ? ' by mail' : how === 'qr' ? ' as a QR code' : ''}`;

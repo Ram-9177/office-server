@@ -9,7 +9,7 @@ import { hintOf, seal, unseal } from './seal';
  * The office's connections to Microsoft 365 and to an AI, as an admin set them in Admin → Connections
  * (Batch 16). One row per office and kind. A pasted key is kept only sealed; the rest is plain.
  */
-export type ConnectionKind = 'microsoft' | 'ai';
+export type ConnectionKind = 'microsoft' | 'ai' | 'flow';
 export const AI_PROVIDERS = ['claude', 'openai', 'gemini'] as const;
 export type AiProvider = (typeof AI_PROVIDERS)[number];
 

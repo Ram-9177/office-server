@@ -16,7 +16,10 @@ import {
   writeLaidOut,
 } from '../text/layout';
 import { ZipError } from '../text/zip';
-import { extensionOf, fingerprintOf, safeName } from '../vault';
+import { extensionOf, fingerprintOf, safeName, type Vault } from '../vault';
+import { connectionOf, outboundFetch, secretOf } from '../connections/store';
+import { addEntry } from '../services/registers';
+import { indiaDay } from '../services/revisions';
 import { aiChoices, runtimeAi } from './ai';
 import { lockPaper, refuseIfReadOnly } from './working';
 
@@ -39,6 +42,74 @@ interface LetterheadRow {
   fingerprint: string;
   added_at: Date;
   retired_at: Date | null;
+}
+
+/**
+ * The file that leaves the office: clean, on a letterhead or plain, as PDF or Word. The name holds the
+ * title only (law 7). Shared by the download and the mail.
+ */
+async function outgoingFile(
+  tx: Parameters<typeof documents>[0],
+  vault: Vault,
+  campusId: string,
+  paper: { title: string; ext: string; vault_item_id: string },
+  ask: { letterheadId: string | null; format: 'pdf' | 'docx' },
+): Promise<{
+  bytes: Buffer;
+  ext: string;
+  letterheadName: string | null;
+  name: string;
+  type: string;
+}> {
+  let bytes = await cleanFile(await vault.read(paper.vault_item_id), paper.ext);
+  let ext = paper.ext.toLowerCase();
+  let letterheadName: string | null = null;
+  if (ask.letterheadId !== null) {
+    const head = await letterheads(tx)
+      .where({ id: ask.letterheadId, campus_id: campusId })
+      .whereNull('retired_at')
+      .first<LetterheadRow | undefined>();
+    if (head === undefined)
+      throw new Refusal(404, 'NOT_FOUND', 'There is no such letterhead in use.');
+    if (ext !== 'docx') {
+      throw new Refusal(
+        409,
+        'WORD_ONLY',
+        'Only a Word paper is placed on a letterhead. Send it without one.',
+      );
+    }
+    try {
+      bytes = await cleanFile(intoLetterhead(bytes, await vault.read(head.vault_item_id)), 'docx');
+    } catch (err) {
+      if (err instanceof LayoutRefused) throw new Refusal(409, 'LAYOUT_REFUSED', err.message);
+      throw err;
+    }
+    letterheadName = head.name;
+  }
+  if (ask.format === 'pdf') {
+    const pdf = await pdfOfFile(bytes, ext);
+    if (pdf === null) {
+      throw new Refusal(
+        409,
+        'NO_PDF_HERE',
+        'A PDF of this kind of file cannot be made here. Send it as it is.',
+      );
+    }
+    bytes = await cleanPdf(pdf);
+    ext = 'pdf';
+  }
+  return {
+    bytes,
+    ext,
+    letterheadName,
+    name: `${safeName(paper.title)}.${ext}`,
+    type:
+      ext === 'pdf'
+        ? 'application/pdf'
+        : ext === 'docx'
+          ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+          : 'application/octet-stream',
+  };
 }
 
 const laid = z.strictObject({
@@ -377,48 +448,13 @@ export const OUTGOING_ROUTES: RouteDefinition[] = [
     },
     async work({ tx, user, params, body, access, record, vault }) {
       const { paper, place } = await readablePaper(tx, params.id, access);
-      let bytes = await cleanFile(await vault.read(paper.vault_item_id), paper.ext);
-      let ext = paper.ext.toLowerCase();
-      let letterheadName: string | null = null;
-      if (body.letterheadId !== null) {
-        const head = await letterheads(tx)
-          .where({ id: body.letterheadId, campus_id: user.campusId })
-          .whereNull('retired_at')
-          .first<LetterheadRow | undefined>();
-        if (head === undefined)
-          throw new Refusal(404, 'NOT_FOUND', 'There is no such letterhead in use.');
-        if (ext !== 'docx') {
-          throw new Refusal(
-            409,
-            'WORD_ONLY',
-            'Only a Word paper is placed on a letterhead. Download it without one.',
-          );
-        }
-        try {
-          bytes = await cleanFile(
-            intoLetterhead(bytes, await vault.read(head.vault_item_id)),
-            'docx',
-          );
-        } catch (err) {
-          if (err instanceof LayoutRefused) throw new Refusal(409, 'LAYOUT_REFUSED', err.message);
-          throw err;
-        }
-        letterheadName = head.name;
-      }
-      if (body.format === 'pdf') {
-        const pdf = await pdfOfFile(bytes, ext);
-        if (pdf === null) {
-          throw new Refusal(
-            409,
-            'NO_PDF_HERE',
-            'A PDF of this kind of file cannot be made here. Download it as it is.',
-          );
-        }
-        bytes = await cleanPdf(pdf);
-        ext = 'pdf';
-      } else if (ext !== 'docx' && body.letterheadId !== null) {
-        throw new Refusal(409, 'WORD_ONLY', 'Only a Word paper is placed on a letterhead.');
-      }
+      const { bytes, ext, letterheadName } = await outgoingFile(
+        tx,
+        vault,
+        user.campusId,
+        paper,
+        body,
+      );
       await record({
         place,
         recordType: 'document',
@@ -438,6 +474,124 @@ export const OUTGOING_ROUTES: RouteDefinition[] = [
               : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
         },
       };
+    },
+  }),
+
+  // Mail from the office's own mailbox, through the Power Automate flow the admin connected (Batch 17):
+  // the clean file attached, on a letterhead or plain. The line in the outward register is written by
+  // the app; the history says who sent it, as which role, and to whom.
+  route({
+    method: 'post',
+    path: '/documents/:id/mail',
+    permission: 'office.submission.record',
+    kind: 'act',
+    input: {
+      params: z.object({ id: input.id() }),
+      body: z.strictObject({
+        to: z
+          .array(
+            z
+              .string()
+              .trim()
+              .toLowerCase()
+              .regex(/^[^@\s,;]+@[^@\s,;]+\.[a-z]{2,}$/, {
+                error: 'Type each address like name@example.org.',
+              }),
+            {
+              error: 'Type who it goes to.',
+            },
+          )
+          .min(1, { error: 'Type who it goes to.' })
+          .max(20, { error: 'Send it to at most 20 addresses at once.' }),
+        receiver: z
+          .string()
+          .trim()
+          .min(2, { error: 'Say who it goes to, for the register.' })
+          .max(120),
+        subject: z.string().trim().min(2, { error: 'Give the mail a subject.' }).max(200),
+        message: z.string().trim().max(5000).default(''),
+        letterheadId: input.id('Pick a letterhead from the list.').nullable().default(null),
+        format: z.enum(['pdf', 'docx'], { error: 'Pick PDF or Word.' }).default('pdf'),
+      }),
+    },
+    async work({ tx, user, now, params, body, access, record, vault }) {
+      const { paper, place } = await readablePaper(tx, params.id, access);
+      const flow = await connectionOf(tx, user.campusId, 'flow');
+      const address = secretOf(flow);
+      if (flow?.enabled !== true || address === undefined) {
+        throw new Refusal(
+          409,
+          'NO_FLOW',
+          'Mail is not connected yet. An admin connects Power Automate in Connections.',
+        );
+      }
+      const file = await outgoingFile(tx, vault, user.campusId, paper, body);
+      let sent: Response;
+      try {
+        sent = await outboundFetch(address, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            kind: 'mail',
+            to: body.to.join(';'),
+            subject: body.subject,
+            body: body.message,
+            attachment: {
+              name: file.name,
+              contentType: file.type,
+              contentBytes: file.bytes.toString('base64'),
+            },
+          }),
+        });
+      } catch {
+        throw new Refusal(
+          424,
+          'FLOW_AWAY',
+          'The mail flow could not be reached. Nothing was sent; try again in a minute.',
+        );
+      }
+      if (!sent.ok) {
+        throw new Refusal(
+          424,
+          'FLOW_REFUSED',
+          `The mail flow answered ${sent.status}. Nothing was written as sent; ask the admin to look at the flow.`,
+        );
+      }
+      const entry = await addEntry(tx, {
+        orgId: paper.org_id,
+        campusId: paper.campus_id,
+        businessId: paper.business_id,
+        direction: 'outward',
+        entryDate: indiaDay(now),
+        party: body.receiver,
+        subject: paper.title,
+        mode: 'email',
+        theirRef: null,
+        takenBy: null,
+        proof: `Mailed to ${body.to.join(', ')}`.slice(0, 300),
+        dueDate: null,
+        keptAt: null,
+        documentId: paper.id,
+        revisionId: null,
+        confidential: paper.room === 'confidential',
+        by: user.userId,
+        at: now,
+        today: indiaDay(now),
+      });
+      await record({
+        place,
+        recordType: 'document',
+        recordId: paper.id,
+        change: {
+          mailed: {
+            to: body.to,
+            letterhead: file.letterheadName,
+            format: file.ext,
+            register: entry.number,
+          },
+        },
+      });
+      return { status: 201, body: { register: entry.number } };
     },
   }),
 

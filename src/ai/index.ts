@@ -56,6 +56,8 @@ export interface AiClient {
     title: string;
     paragraphs: string[];
   }): Promise<{ title: string | null; paragraphs: string[] } | null>;
+  /** One free question to the model, with its instructions: for the search agent's steps (Batch 17). */
+  think(system: string, prompt: string): Promise<string>;
 }
 
 const KNOWN_TYPE_SET = new Set<string>(DOC_TYPE_KEYS);
@@ -180,6 +182,9 @@ export function standinAiClient(): AiClient {
     improve() {
       return Promise.resolve(null);
     },
+    think() {
+      return Promise.resolve('');
+    },
   };
 }
 
@@ -268,6 +273,9 @@ export function aiClientFromSettings(settings: AiSettings, fetchFn: FetchLike = 
         `Paper: ${input.title}\nPassage: ${input.passage}\nAsk: ${input.ask}`,
       );
       return said.trim() === '' ? input.passage : said.trim().slice(0, 4000);
+    },
+    async think(system, prompt) {
+      return complete(system, prompt);
     },
     async improve(input) {
       const said = await complete(

@@ -41,6 +41,8 @@ export interface Preview {
   /** Removed paragraphs are shown from this version on: the one the current Final was made from. */
   sinceVersion: number | null;
   versions: number;
+  /** What each version says, newest first, where it has been summarised (Batch 17). */
+  summaries: { version: number; summary: string; tag: Tag }[];
   paragraphs: PreviewParagraph[];
 }
 
@@ -53,6 +55,7 @@ interface VersionLine {
   word_account: string | null;
   saved_by_name: string | null;
   body: string | null;
+  summary: string | null;
 }
 
 /** The most versions the preview walks: older ones count as the first. */
@@ -80,6 +83,7 @@ export async function previewOf(
       kind: kind === 'pdf' ? 'exact_only' : 'none',
       sinceVersion: null,
       versions: 0,
+      summaries: [],
       paragraphs: [],
     };
   }
@@ -100,9 +104,11 @@ export async function previewOf(
       'versions.word_account',
       'shadow_users.display_name as saved_by_name',
       'version_texts.body',
+      'version_texts.summary',
     );
   const lines = all.reverse();
-  if (lines.length === 0) return { kind: 'none', sinceVersion: null, versions: 0, paragraphs: [] };
+  if (lines.length === 0)
+    return { kind: 'none', sinceVersion: null, versions: 0, summaries: [], paragraphs: [] };
 
   // Removed paragraphs are shown since the version the current Final was made from (else since the first).
   const since = await tx
@@ -185,7 +191,11 @@ export async function previewOf(
       index += 1;
     }
   }
-  return { kind: 'tagged', sinceVersion, versions: lines.length, paragraphs: entries };
+  const summaries = [...lines]
+    .reverse()
+    .filter((v): v is VersionLine & { summary: string } => v.summary !== null && v.summary !== '')
+    .map((v) => ({ version: v.n, summary: v.summary, tag: tagOf(v) }));
+  return { kind: 'tagged', sinceVersion, versions: lines.length, summaries, paragraphs: entries };
 }
 
 async function paragraphsOfVersion(
