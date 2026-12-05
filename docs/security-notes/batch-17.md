@@ -1,0 +1,59 @@
+# Batch 17 — every paper's own history, clean copies, the reading desk, search for the Chairman: security note
+
+Sri's asks, 5 December 2026: history on each file with the role, a clean copy whenever a paper leaves,
+preview and AI inside the app only, saves from Word coming in by themselves, one search over everything.
+
+## What is new, and what guards it
+
+- **The heartbeat** (`src/tick.ts`): once a minute it runs the sync for the one office this server serves,
+  then reads the words of new versions and, when an AI is connected and on, summarises them. It opens
+  that office's scope itself (it has no pass), like the sign-in; the guard list says so. It is the only
+  timer. It is safe to run twice: a save already kept is not kept again (tested).
+- **Whose save it is** (`src/services/attribution.ts`): "Open in Word" in the app wins, with the role it
+  was opened as; else the person whose work mail is the Microsoft account; else nobody. A person with
+  several roles gets "role not chosen", never a guessed role. The account is kept as Microsoft named it.
+  Roles are read through `liveGrants` in `src/access` (guard test).
+- **A paper's own history** (`GET /documents/:id/history`): the same reach as the file card. A limited
+  Business and the Confidential room answer "no such paper" to people outside them (tested).
+- **Clean copies** (`src/text/clean.ts`): Word's tracked changes accepted, comments and their marks
+  removed; author, last saved by, description, keywords, title, revision count, company and manager
+  emptied in Word, Excel and PowerPoint; PDF title, author, creator, producer, XMP and review notes
+  removed. Used for the clean copy, the print and the exact look. A file that only carries an Office
+  extension goes as it is (it has no Office part to clean). The stored file is never changed.
+- **Prints** are the real paper turned into a PDF by LibreOffice, after cleaning; the paper's words alone
+  only where LibreOffice is missing.
+- **Changing a paragraph from the preview** (`POST /documents/:id/paragraphs`): only a working Word paper,
+  only with `office.document.edit` in that Business, only if the paragraph still says what the person saw
+  (else 409 PARAGRAPH_MOVED); written as a Word tracked change in the person's name and role, a new
+  version, and a history line.
+- **The AI** (`POST /documents/:id/ai-rewrite`, summaries): only the connected key; never a Confidential
+  paper unless the admin sets `ai.confidential` (default no). The AI only suggests: nothing changes until
+  the person presses Replace or Add (Claude's safeguard, kept). With the AI off it says so; it never
+  invents a summary (tested).
+- **Search**: every version's words and summary, exact words, mails paged; the same reach as before.
+- **The morning page** (`GET /today`): came in, went out, falls due, changed, each within reach.
+- **The office account's OneDrive** (`PUT /connections/microsoft/onedrive`): admin only, like the rest of
+  Connections. **Edit links** are Microsoft "organisation" links: anyone signed in to the university's
+  Microsoft account who has the link can edit. The app gives the link only to who may edit the paper.
+
+## Broken on purpose
+
+| Break | Caught by |
+|---|---|
+| Names kept in a clean copy | `tests/text/clean.test.ts` |
+| "Open in Word" without the role | `tests/services/word-saves.test.ts` |
+| A paper's history for anyone in the office | `tests/routes/file-history.test.ts` (test added) |
+| Confidential papers sent to the AI | `tests/routes/search-versions.test.ts` (test added) |
+| A kept paper changed from the preview | `tests/routes/preview.test.ts` (test added) |
+| Old versions not searched | `tests/routes/search-versions.test.ts` |
+
+## Open
+
+- The exact look is shown by the browser's own PDF viewer, which has its own print button: what prints
+  from there is clean, but it carries no office code and is not written in the history. The app's
+  "Print with a code" is the one that counts.
+- An organisation edit link can be passed on inside the university. The library itself should stay
+  shared with nobody but the office account (Microsoft setup).
+- Never tried against a real Microsoft 365 account or a file Word itself saved: the first walk on staging
+  with the office account is the proof.
+- Summaries: one AI call per version; the cost shows nowhere yet.

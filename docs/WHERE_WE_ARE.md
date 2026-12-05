@@ -49,6 +49,7 @@ screens of batches 1 to 3, in one commit) → `feat/batch-4` → `feat/batch-5` 
 | 13 | OCR, PDFs and old Office files read with the server's own programs; old files from Legacy; twins merged; the outside AI door made read-only |
 | 14 | Production build and start; setup of the real office and first admin; a year of data and a fast search; going-live steps in `deploy/` |
 | 15 | People in the app (the admin adds a person with a login and roles), the Desk look, the ONE mark, deploy files for live and staging |
+| 17 | Built around the Chairman (Sri, 5 Dec): a heartbeat brings Word saves in each minute, tied to the person, role and Microsoft account; each paper's own history; clean copies, prints and the exact look with no tracked change, comment or saved name; reading a paper inside the app in the ledger look with every part tagged (role, date, time), as it goes out with no tag, changing a paragraph by hand or with the AI; search over every version with its summary, exact words and every mail; the morning page first; the office account's OneDrive; plain words. Review: Sri's doc "Chairman's Office app — end-to-end review" |
 | 16 | Set up and connect from the app (Sri, 5 Dec: "no server login"): the first-visit setup page, Admin → Connections for Microsoft 365 and AI (Claude, OpenAI, Gemini) with keys pasted write-only and sealed; the server starts with none of it. Live on AWS Mumbai (`office.smru.edu.in`, `staging.office.smru.edu.in`) |
 
 ## Gaps after Batch 16 (Sri asked for them, 5 Dec)
@@ -66,8 +67,9 @@ switching on for the account; other regions are blocked by the organisation's re
 
 ## Known limits (say them to Sri, do not hide them)
 
-- A clean copy has a clean **name**. It does not yet remove tracked changes, comments or author names
-  **inside** a Word file. That needs a document tool, which needs Sri's yes.
+- Since Batch 17 a clean copy is clean inside too (tracked changes accepted, comments and saved names
+  removed), with Node's own tools. The browser's PDF viewer can still print the exact look without the
+  office's code: the app's "Print with a code" is the one that counts.
 - The kinds of paper are a fixed list in the code, not a setting yet.
 - The vault and the database are two stores. A stop between them can leave a file nobody points at. It is
   harmless and nothing sweeps it yet.
