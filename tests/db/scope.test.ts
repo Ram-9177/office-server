@@ -60,7 +60,10 @@ describe('who touches the roles, the history and the settings', () => {
     expect(names('user_roles')).toEqual([
       'access/grants.ts',
       'db/seeds/roles.ts',
+      // The admin's People screen reads a person's roles, and gives or ends them (5 December).
+      'routes/people.ts',
       'routes/roles.ts',
+      'services/people.ts',
       // The setup of a real office gives its first admin the admin role, once.
       'setup/office.ts',
     ]);

@@ -5,6 +5,7 @@ import { input, paged } from '../http/input';
 import { route, type RouteDefinition } from '../http/route';
 import { generateQrSvg } from '../paper/qr';
 import { officeAsAWhole } from '../services/businesses';
+import { giveLogin, personOf } from '../services/people';
 import { pageOf } from '../services/reach';
 import { logins, plainLogin, showLogin, type LoginRow } from '../signin/logins';
 import {
@@ -105,61 +106,15 @@ export const LOGIN_ROUTES: RouteDefinition[] = [
     async work({ tx, user, now, body, access, record }) {
       const place = officeAsAWhole(user.campusId);
       access.requireAt(place);
-      const person = await tx
-        .withSchema('office')
-        .table('shadow_users')
-        .where({ id: body.userId, campus_id: user.campusId })
-        .first<{ id: string; display_name: string } | undefined>();
-      if (person === undefined) {
-        throw new Refusal(404, 'NOT_FOUND', 'There is no such person in this office.');
-      }
-      const had = await logins(tx)
-        .where({ campus_id: user.campusId })
-        .andWhere((either) => {
-          void either.where('user_id', body.userId).orWhere('login', body.login);
-        })
-        .first<LoginRow | undefined>();
-      if (had?.user_id === body.userId) {
-        throw new Refusal(
-          409,
-          'HAS_A_LOGIN',
-          `${person.display_name} already has a login (${had.login}). Reset it instead.`,
-        );
-      }
-      if (had !== undefined) {
-        throw new Refusal(
-          409,
-          'NAME_TAKEN',
-          `The login name "${body.login}" is taken. Pick another.`,
-        );
-      }
-      const given = temporaryPassword();
-      const [made] = await logins(tx)
-        .insert({
-          org_id: user.orgId,
-          campus_id: user.campusId,
-          user_id: body.userId,
-          login: body.login,
-          password_hash: await hashPassword(given),
-          must_change: true,
-          password_set_at: now,
-          created_by: user.userId,
-        })
-        .returning<LoginRow[]>('*');
-      if (made === undefined) throw new Error('The login was not written.');
-      // The history says a login was given, and to whom. Never the password.
-      await record({
-        place,
-        recordType: 'login',
-        recordId: made.id,
-        change: { after: { person: body.userId, login: made.login } },
-      });
+      const person = await personOf(tx, user.campusId, body.userId);
+      const given = await giveLogin(tx, user, now, record, person, body.login);
+      const made = given.row;
       return {
         status: 201,
         body: {
           ...showLogin({ ...made, person_name: person.display_name }, now),
           // Shown this once. Hand it over in person; it must be changed at the first sign-in.
-          temporaryPassword: given,
+          temporaryPassword: given.temporaryPassword,
         },
       };
     },
@@ -230,6 +185,16 @@ export const LOGIN_ROUTES: RouteDefinition[] = [
       if (row === undefined) throw noSuchLogin();
       if (row.user_id === user.userId) {
         throw new Refusal(403, 'OWN_LOGIN', 'You cannot switch off your own login.');
+      }
+      if (body.on) {
+        const person = await personOf(tx, user.campusId, row.user_id);
+        if (person.left_at !== null) {
+          throw new Refusal(
+            409,
+            'HAS_LEFT',
+            `${person.display_name} has left the office. Bring them back first.`,
+          );
+        }
       }
       if ((row.off_at === null) === body.on) {
         unchanged();

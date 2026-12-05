@@ -1,9 +1,10 @@
 import { z } from 'zod';
-import { OFFICE_CATALOGUE, refuseOwnWork } from '../access';
+import { OFFICE_CATALOGUE } from '../access';
 import { Refusal } from '../http/errors';
 import { input, paged } from '../http/input';
 import { route, type RouteDefinition } from '../http/route';
-import { businesses, officeAsAWhole, type BusinessRow } from '../services/businesses';
+import { officeAsAWhole } from '../services/businesses';
+import { endRole, giveRole, personOf } from '../services/people';
 import { pageOf } from '../services/reach';
 
 /**
@@ -58,6 +59,7 @@ export const ROLE_ROUTES: RouteDefinition[] = [
     input: {
       query: paged({
         q: z.string().trim().max(60, { error: 'Type fewer letters to search by.' }).optional(),
+        show: z.enum(['here', 'all'], { error: 'Pick here or all.' }).default('all'),
       }),
     },
     async work({ tx, user, query, access }) {
@@ -65,19 +67,41 @@ export const ROLE_ROUTES: RouteDefinition[] = [
       const found = tx
         .withSchema('office')
         .table('shadow_users')
-        .where('campus_id', user.campusId)
+        .leftJoin('logins', function sameOffice() {
+          this.on('logins.user_id', '=', 'shadow_users.id').andOn(
+            'logins.campus_id',
+            '=',
+            'shadow_users.campus_id',
+          );
+        })
+        .where('shadow_users.campus_id', user.campusId)
         .modify((q) => {
+          if (query.show === 'here') void q.whereNull('shadow_users.left_at');
           if (query.q !== undefined && query.q !== '') {
-            void q.whereRaw("display_name ilike '%' || ? || '%'", [
+            void q.whereRaw("shadow_users.display_name ilike '%' || ? || '%'", [
               query.q.replace(/[\\%_]/g, (special) => `\\${special}`),
             ]);
           }
         });
-      const { total, rows } = await pageOf<{ id: string; display_name: string }>(
+      const { total, rows } = await pageOf<{
+        id: string;
+        display_name: string;
+        email: string | null;
+        left_at: Date | null;
+        login: string | null;
+        off_at: Date | null;
+      }>(
         found,
         query,
-        ['display_name', 'id'],
-        ['id', 'display_name'],
+        ['shadow_users.display_name', 'shadow_users.id'],
+        [
+          'shadow_users.id',
+          'shadow_users.display_name',
+          'shadow_users.email',
+          'shadow_users.left_at',
+          'logins.login',
+          'logins.off_at',
+        ],
       );
       return {
         status: 200,
@@ -85,7 +109,13 @@ export const ROLE_ROUTES: RouteDefinition[] = [
           page: query.page,
           pageSize: query.pageSize,
           total,
-          rows: rows.map((row) => ({ id: row.id, name: row.display_name })),
+          rows: rows.map((row) => ({
+            id: row.id,
+            name: row.display_name,
+            email: row.email,
+            leftAt: row.left_at?.toISOString() ?? null,
+            login: row.login === null ? null : { name: row.login, on: row.off_at === null },
+          })),
         },
       };
     },
@@ -178,80 +208,17 @@ export const ROLE_ROUTES: RouteDefinition[] = [
     async work({ tx, user, now, body, access, record }) {
       const office = officeAsAWhole(user.campusId);
       access.requireAt(office);
-      refuseOwnWork(
-        user.userId,
-        body.userId,
-        'You cannot give a role to yourself. Another admin must give it.',
-      );
-
-      const person = await tx
-        .withSchema('office')
-        .table('shadow_users')
-        .where({ id: body.userId, campus_id: user.campusId })
-        .first<{ id: string; display_name: string } | undefined>('id', 'display_name');
-      if (person === undefined) {
-        throw new Refusal(404, 'NOT_FOUND', 'There is no such person in this office.');
-      }
-      let business: BusinessRow | undefined;
-      if (body.businessId !== null) {
-        business = await businesses(tx)
-          .where({ id: body.businessId, campus_id: user.campusId })
-          .first<BusinessRow | undefined>();
-        if (business === undefined) {
-          throw new Refusal(404, 'NOT_FOUND', 'There is no such Business.');
-        }
-      }
+      const person = await personOf(tx, user.campusId, body.userId);
       const startsAt = body.startsAt === undefined ? null : new Date(body.startsAt);
       const endsAt = body.endsAt === undefined ? null : new Date(body.endsAt);
-      if (endsAt !== null && endsAt <= (startsAt ?? now)) {
-        throw new Refusal(400, 'INVALID_INPUT', 'The role must end after it starts.');
-      }
-
-      const roles = () => tx.withSchema('office').table('user_roles');
-      const same = await roles()
-        .where({ user_id: body.userId, role: body.role, campus_id: user.campusId })
-        .modify((q) => {
-          if (body.businessId === null) void q.whereNull('business_id');
-          else void q.where('business_id', body.businessId);
-        })
-        .andWhere((dates) => {
-          void dates.whereNull('ends_at').orWhere('ends_at', '>', now);
-        })
-        .first<{ id: string } | undefined>('id');
-      if (same !== undefined) {
-        throw new Refusal(
-          409,
-          'ALREADY_EXISTS',
-          `${person.display_name} already holds this role${business === undefined ? '' : ` for ${business.name}`}.`,
-        );
-      }
-
-      const [made] = await roles()
-        .insert({
-          org_id: user.orgId,
-          campus_id: user.campusId,
-          user_id: body.userId,
-          role: body.role,
-          business_id: body.businessId,
-          starts_at: startsAt,
-          ends_at: endsAt,
-        })
-        .returning<{ id: string }[]>('id');
-      if (made === undefined) throw new Error('The role was not written.');
-      await record({
-        place: office,
-        recordType: 'role',
-        recordId: made.id,
-        change: {
-          after: {
-            userId: body.userId,
-            role: body.role,
-            businessId: body.businessId,
-            startsAt: startsAt?.toISOString() ?? null,
-            endsAt: endsAt?.toISOString() ?? null,
-          },
-        },
+      const given = await giveRole(tx, user, now, record, person, {
+        role: body.role,
+        businessId: body.businessId,
+        startsAt,
+        endsAt,
       });
+      const made = { id: given.id };
+      const business = given.business;
 
       return {
         status: 201,
@@ -291,6 +258,7 @@ export const ROLE_ROUTES: RouteDefinition[] = [
             user_id: string;
             role: string;
             business_id: string | null;
+            starts_at: Date | null;
             ends_at: Date | null;
           }
         | undefined
@@ -305,56 +273,13 @@ export const ROLE_ROUTES: RouteDefinition[] = [
         };
       }
 
-      // The office is never left without someone who can give roles.
-      if (found.business_id === null && OFFICE_CATALOGUE.holds(found.role, 'office.role.give')) {
-        const givers = OFFICE_CATALOGUE.roles.filter((key) =>
-          OFFICE_CATALOGUE.holds(key, 'office.role.give'),
-        );
-        const others = await roles()
-          .where('campus_id', user.campusId)
-          .whereNull('business_id')
-          .whereIn('role', givers)
-          .whereNot('id', found.id)
-          .andWhere((dates) => {
-            void dates.whereNull('starts_at').orWhere('starts_at', '<=', now);
-          })
-          .andWhere((dates) => {
-            void dates.whereNull('ends_at').orWhere('ends_at', '>', now);
-          })
-          .forUpdate()
-          .select<{ id: string }[]>('id');
-        if (others.length === 0) {
-          throw new Refusal(
-            409,
-            'LAST_ADMIN',
-            'This is the last role in the office that can give roles. Give it to someone else first.',
-          );
-        }
-      }
-
-      const [ended] = await roles()
-        .where('id', found.id)
-        .andWhere((dates) => {
-          void dates.whereNull('ends_at').orWhere('ends_at', '>', now);
-        })
-        .update({ ends_at: now, updated_at: tx.fn.now() })
-        .returning<{ id: string }[]>('id');
-      if (ended === undefined) {
+      if (!(await endRole(tx, user, now, record, found))) {
         unchanged();
-        return { status: 200, body: { assignmentId: found.id, endsAt: now.toISOString() } };
+        return {
+          status: 200,
+          body: { assignmentId: found.id, endsAt: (found.ends_at ?? now).toISOString() },
+        };
       }
-      await record({
-        place: office,
-        recordType: 'role',
-        recordId: found.id,
-        change: {
-          before: { endsAt: found.ends_at?.toISOString() ?? null },
-          after: { endsAt: now.toISOString() },
-          userId: found.user_id,
-          role: found.role,
-          businessId: found.business_id,
-        },
-      });
       return { status: 200, body: { assignmentId: found.id, endsAt: now.toISOString() } };
     },
   }),
