@@ -47,7 +47,17 @@ export function tidyByRules(paragraphs: readonly string[]): Laid {
   const joined: string[] = [];
   for (const p of rest) {
     const last = joined[joined.length - 1];
-    if (last !== undefined && !/[.!?:;)"”’]$/.test(last) && /^[a-z(]/.test(p)) {
+    // Joined only when the line plainly runs on: it ends on a small joining word, or it is a long line.
+    // A short line (an address, a greeting, a name) stays a line of its own.
+    const runsOn =
+      last !== undefined &&
+      !/[.!?:;)"”’]$/.test(last) &&
+      /^[a-z(0-9]/.test(p) &&
+      (/\b(and|or|but|the|a|an|of|to|for|with|by|in|on|at|from|that|which|is|are|be|will|shall)$/i.test(
+        last,
+      ) ||
+        last.length >= 45);
+    if (last !== undefined && runsOn) {
       joined[joined.length - 1] = `${last} ${p}`;
     } else joined.push(p);
   }

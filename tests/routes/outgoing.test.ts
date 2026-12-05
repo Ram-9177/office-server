@@ -56,8 +56,8 @@ beforeAll(async () => {
       'Lease.docx',
       makeDocx([
         'Renewal of lease',
-        'the  trust agrees to renew the lease',
-        'for five years .',
+        'the  trust agrees to renew the lease for',
+        'five years .',
         'Rent is Rs 2,40,000 a month.',
       ]),
     )
@@ -95,8 +95,8 @@ describe('tidying by the office rules', () => {
     expect(
       tidyByRules([
         'Renewal of lease',
-        'the  trust agrees to renew the lease',
-        'for five years .',
+        'the  trust agrees to renew the lease for',
+        'five years .',
         'Rent is Rs 2,40,000 a month.',
       ]),
     ).toEqual({
