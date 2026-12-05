@@ -58,6 +58,11 @@ fi
 # Batch 16: the key that seals what an admin pastes, and the one-time setup link's token. Made here, once.
 grep -q '^SETTINGS_KEY=.' "$envf" || echo "SETTINGS_KEY=$(openssl rand -base64 32)" >> "$envf"
 grep -q '^SETUP_TOKEN=.' "$envf" || echo "SETUP_TOKEN=$(openssl rand -hex 24)" >> "$envf"
+# The locked off-machine copy (S3 with Object Lock), when the install is told the bucket:
+#   sudo BACKUP_BUCKET=smru-office-backups-<account> bash first-install.sh ...
+if [ -n "${BACKUP_BUCKET:-}" ] && ! grep -q '^BACKUP_S3=.' "$envf"; then
+  echo "BACKUP_S3=s3://$BACKUP_BUCKET/$env" >> "$envf"
+fi
 
 echo "== 4. Build"
 cd "$base/office-server" && as npm ci --no-audit --no-fund --loglevel=error && as npm run --silent build
@@ -67,12 +72,14 @@ as rsync -a --delete dist/ "$base/www/"
 echo "== 5. Tables"
 cd "$base/office-server" && as npm run --silent db:migrate
 
-echo "== 6. Service (started) and nightly backup (02:00/02:15 India time)"
+echo "== 6. Service (started), nightly backup (02:00/02:15 India time), restore check (Sundays 03:00)"
 cp "$base/office-server/deploy/$unit.service" /etc/systemd/system/ && systemctl daemon-reload
 systemctl enable --quiet "$unit" && systemctl restart "$unit"
 # Root's cron: only PostgreSQL's superuser sees every row (row-level security is forced).
 line="$when * * * $base/office-server/deploy/backup.sh >> $base/backups/backup.log 2>&1"
-( crontab -l 2>/dev/null | grep -vF "$base/office-server/deploy/backup.sh" || true; echo "$line" ) | crontab -
+check="30 21 * * 6 $base/office-server/deploy/restore-check.sh >> $base/backups/restore-check.log 2>&1"
+( crontab -l 2>/dev/null | grep -vF "$base/office-server/deploy/backup.sh" | grep -vF "$base/office-server/deploy/restore-check.sh" || true
+  echo "$line"; echo "$check" ) | crontab -
 "$base/office-server/deploy/backup.sh" | tail -n 1
 
 for _ in 1 2 3 4 5 6 7 8 9 10; do

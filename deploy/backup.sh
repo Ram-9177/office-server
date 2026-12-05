@@ -21,5 +21,10 @@ umask 027
 runuser -u postgres -- pg_dump -p "$DB_PORT" -d "$DB_NAME" --format=custom --no-owner > "$file.part"
 mv "$file.part" "$file" && chown office:office "$file"
 find "$dir" -name 'office-*.dump' -mtime +30 -delete
-if [ -n "${BACKUP_S3:-}" ]; then aws s3 cp "$file" "$BACKUP_S3/" --only-show-errors; fi
+# The locked copy: S3 with Object Lock. The server's role may only upload; it can neither read, list nor
+# delete there, so a person who took over this machine could not erase the copies.
+if [ -n "${BACKUP_S3:-}" ]; then
+  aws s3 cp "$file" "$BACKUP_S3/" --only-show-errors --region "${AWS_REGION:-ap-south-1}"
+  echo "$(date) copied to $BACKUP_S3/"
+fi
 echo "$(date) backed up to $file ($(du -h "$file" | cut -f1))"

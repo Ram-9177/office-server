@@ -56,8 +56,13 @@ screens of batches 1 to 3, in one commit) → `feat/batch-4` → `feat/batch-5` 
 A settings screen for the office's limits (law 10: the kinds of paper are still in the code); a status
 page (Microsoft, last sync, last backup, disk, certificate, version, errors); backups listed and
 downloadable in the app; a "STAGING" band; error mail through Power Automate; updates without the
-server (a button or deploys from GitHub: its own design); an off-site backup copy (blocked by the AWS
-region lock).
+server (a button or deploys from GitHub: its own design); a copy in a second region (Hyderabad needs
+switching on for the account; other regions are blocked by the organisation's region lock).
+
+**Backups since 5 Dec:** nightly database dump on the machine (30 nights); the same dump copied to
+`s3://smru-office-backups-973122996770/{live,staging}/`, Object Lock in Governance mode for 30 days, kept
+90 days, the server's role may only upload there; a weekly restore check (Sundays 03:00 India time,
+`deploy/restore-check.sh`); the whole disk snapshotted daily (14 kept). Compliance mode needs Sri's yes.
 
 ## Known limits (say them to Sri, do not hide them)
 
