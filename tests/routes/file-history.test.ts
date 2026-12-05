@@ -122,6 +122,21 @@ describe('GET /documents/:id/history', () => {
     expect((await as(PERSON.kiran).get(`/documents/${familyId}/history`)).status).toBe(200);
   });
 
+  it('answers "no such paper" for a Confidential paper to someone the room does not open for', async () => {
+    const arrival = (
+      await as(PERSON.babu).drop('Merger note.txt', Buffer.from('Made-up merger note'))
+    ).body as { id: string };
+    const filed = await as(PERSON.babu).post(`/inbox/${arrival.id}/file`, {
+      matterId: MATTER.uniGeneral.id,
+      room: 'confidential',
+      docType: 'note',
+      title: 'Merger note',
+    });
+    const id = (filed.body as { id: string }).id;
+    expect((await as(PERSON.babu).get(`/documents/${id}/history`)).status).toBe(200);
+    expect(no(await as(PERSON.suresh).get(`/documents/${id}/history`))[0]).toBe(404);
+  });
+
   it('is paged', async () => {
     const res = await as(PERSON.babu).get(`/documents/${paperId}/history?pageSize=2`);
     expect(res.body).toMatchObject({ total: 4, pageSize: 2 });

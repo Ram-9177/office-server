@@ -1,5 +1,5 @@
 import type { Knex } from 'knex';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { MATTER } from '../../src/db/seeds/businesses';
 import { CAMPUS, PERSON } from '../../src/db/seeds/people-and-structure';
 import { inScope } from '../../src/db/scope';
@@ -100,6 +100,48 @@ describe('GET /search for the Chairman', () => {
   it('pages the mails and says which page', async () => {
     const found = await search('generator', '&mailPage=2');
     expect(found.mail).toMatchObject({ page: 2 });
+  });
+
+  it('with the AI on, summarises each version once, and never a Confidential paper', async () => {
+    const secret = (
+      await as(PERSON.babu).drop('Merger.txt', Buffer.from('Made-up merger at 50 crore'))
+    ).body as { id: string };
+    await as(PERSON.babu).post(`/inbox/${secret.id}/file`, {
+      matterId: MATTER.uniGeneral.id,
+      room: 'confidential',
+      docType: 'note',
+      title: 'Merger',
+    });
+    await inScope(db, scope, (tx) =>
+      readVersionTexts(tx, headOfficeVault(), CAMPUS.aMain.id, clock.now()),
+    );
+    const asked: string[] = [];
+    vi.stubEnv('AI_PROVIDER', 'claude');
+    vi.stubEnv('AI_API_KEY', 'made-up-key');
+    vi.stubGlobal('fetch', (_url: string, init: { body: string }) => {
+      asked.push(init.body);
+      return Promise.resolve(
+        new Response(JSON.stringify({ content: [{ type: 'text', text: 'A made-up summary.' }] }), {
+          status: 200,
+        }),
+      );
+    });
+    try {
+      const done = await inScope(db, scope, (tx) =>
+        summariseVersions(tx, CAMPUS.aMain.id, clock.now()),
+      );
+      expect(done).toBe(2);
+      expect(asked.some((body) => body.includes('Merger'))).toBe(false);
+      expect(
+        await inScope(db, scope, (tx) => summariseVersions(tx, CAMPUS.aMain.id, clock.now())),
+      ).toBe(0);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+    await inScope(db, scope, (tx) =>
+      tx.withSchema('office').table('version_texts').update({ summary: null, summary_by: null }),
+    );
   });
 
   it('writes no summary while the AI is off, and never invents one', async () => {

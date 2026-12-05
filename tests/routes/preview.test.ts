@@ -180,6 +180,27 @@ describe('POST /documents/:id/paragraphs', () => {
     ]);
   });
 
+  it('refuses to change a paper kept in Records: a kept paper never changes', async () => {
+    const arrival = (await as(PERSON.babu).drop('Received.docx', makeDocx(['A letter received.'])))
+      .body as { id: string };
+    const kept = (
+      (
+        await as(PERSON.babu).post(`/inbox/${arrival.id}/file`, {
+          matterId: MATTER.uniGeneral.id,
+          room: 'records',
+          docType: 'letter',
+          title: 'Letter received',
+        })
+      ).body as { id: string }
+    ).id;
+    const res = await as(PERSON.babu).post(`/documents/${kept}/paragraphs`, {
+      op: 'remove',
+      index: 0,
+      expected: 'A letter received.',
+    });
+    expect(no(res).slice(0, 2)).toEqual([409, 'NOT_A_WORKING_PAPER']);
+  });
+
   it('refuses a paragraph someone changed meanwhile, and a role that may not change papers', async () => {
     const stale = await as(PERSON.babu).post(`/documents/${letter}/paragraphs`, {
       op: 'replace',
