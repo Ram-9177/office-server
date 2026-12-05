@@ -36,6 +36,26 @@ preview and AI inside the app only, saves from Word coming in by themselves, one
   Connections. **Edit links** are Microsoft "organisation" links: anyone signed in to the university's
   Microsoft account who has the link can edit. The app gives the link only to who may edit the paper.
 
+## Added later the same day (Sri, 18:42): improve, letterheads, download, share
+
+- **Improve the whole paper** (`POST /documents/:id/improve`, then `/improve/accept`): a suggestion only,
+  shown beside the paper; saved only when the person accepts, and only if the file has not changed since
+  (409 PAPER_CHANGED). The office layout is written by the app (title centred, paragraphs justified, the
+  paper's font and page kept), never by the AI. Tables and pictures are refused as a whole, so nothing is
+  lost. With the AI off, the office rules tidy it and the screen says so.
+- **Models**: a person picks from a fixed list for the connected provider (`GET /ai/models`); any other
+  name is refused (400 UNKNOWN_MODEL, tested). The key never leaves the server.
+- **Letterheads**: added and retired by the records owner or the admin (`office.letterhead.manage`), kept
+  in the vault's Records room, never deleted. A paper with pictures of its own is refused on a letterhead.
+- **Download** (`POST /documents/:id/download`, `office.copy.make`): clean, on a letterhead or plain, PDF
+  or Word; the name holds the title only; each download is a line in the paper's history.
+- **Share** (`office.paper.share`): only the app's own link to the paper, by WhatsApp, mail (the person's
+  own mail program) or QR code. Whoever opens it signs in and sees it only if their role allows; no
+  outside link is made. Each share is a line in the history. The QR route refuses any address but an
+  https site or a laptop's own (tested).
+- **Phones read and share**: the tools that change a paper show only on wide screens (the server still
+  decides who may change).
+
 ## Broken on purpose
 
 | Break | Caught by |
