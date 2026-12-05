@@ -54,6 +54,11 @@ export function whatWasDone(act: string, change: Record<string, unknown>): strin
             : 'Changed a paragraph';
       return p.viaAi === true ? `${verb} with the AI` : verb;
     }
+    if (change.layout !== undefined) {
+      return (change.layout as { viaAi?: boolean }).viaAi === true
+        ? 'Improved the layout with the AI'
+        : 'Tidied the layout';
+    }
     if (typeof change.version === 'number') return `Saved version ${change.version} in the app`;
     if (change.before !== undefined) return 'Changed the title or tags';
   }
@@ -62,6 +67,14 @@ export function whatWasDone(act: string, change: Record<string, unknown>): strin
     return typeof after?.currentRevision === 'string'
       ? `Marked it Final, Rev ${after.currentRevision}`
       : 'Marked it Final';
+  }
+  if (change.downloaded !== undefined) {
+    const d = change.downloaded as { letterhead?: string | null; format?: string };
+    return `Downloaded it${d.letterhead ? ` on the letterhead “${d.letterhead}”` : ''}${d.format ? `, as ${d.format === 'pdf' ? 'PDF' : 'Word'}` : ''}`;
+  }
+  if (change.shared !== undefined) {
+    const how = (change.shared as { how?: string }).how;
+    return `Shared its link${how === 'whatsapp' ? ' on WhatsApp' : how === 'mail' ? ' by mail' : how === 'qr' ? ' as a QR code' : ''}`;
   }
   return WORDS[act] ?? 'Acted on it';
 }
@@ -104,6 +117,7 @@ export const FILE_HISTORY_ROUTES: RouteDefinition[] = [
           'history.role',
           'history.act',
           'history.change',
+          'history.seq',
           tx.raw('null::text as how'),
           tx.raw('null::text as word_account'),
           tx.raw('null::int as n'),
@@ -122,6 +136,7 @@ export const FILE_HISTORY_ROUTES: RouteDefinition[] = [
           'versions.saved_role as role',
           tx.raw("'office.document.edit'::text as act"),
           tx.raw("'{}'::jsonb as change"),
+          tx.raw('null::bigint as seq'),
           'versions.how',
           'versions.word_account',
           'versions.n',
@@ -140,7 +155,7 @@ export const FILE_HISTORY_ROUTES: RouteDefinition[] = [
         .count<{ count: string }[]>({ count: '*' });
       const total = Number(actCount?.count ?? 0) + Number(saveCount?.count ?? 0);
       const rows = await all
-        .orderBy('at', 'desc')
+        .orderByRaw('at desc, seq desc nulls last')
         .limit(query.pageSize)
         .offset((query.page - 1) * query.pageSize)
         .select<Line[]>('*');

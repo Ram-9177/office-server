@@ -46,23 +46,85 @@ import { extractText } from '../text/extract';
 export async function runtimeAi(
   tx: Knex.Transaction,
   campusId: string,
+  model?: string,
 ): Promise<{ client: AiClient; on: boolean }> {
   const env = process.env.AI_PROVIDER?.trim();
   if (env === 'openai' || env === 'gemini' || env === 'claude') {
-    return { client: await runtimeAiClient(tx, campusId), on: true };
+    return { client: await runtimeAiClient(tx, campusId, model), on: true };
   }
   const row = await connectionOf(tx, campusId, 'ai');
   const on = row?.enabled === true && secretOf(row) !== undefined;
-  return { client: await runtimeAiClient(tx, campusId), on };
+  return { client: await runtimeAiClient(tx, campusId, model), on };
 }
 
-export async function runtimeAiClient(tx: Knex.Transaction, campusId: string): Promise<AiClient> {
+/**
+ * The models a person may pick for a piece of work (Batch 17): quick, careful and most careful, of the
+ * provider the office connected, and the connection's own model. A model not on the list is never used.
+ */
+export const MODELS: Record<'claude' | 'openai' | 'gemini', { id: string; label: string }[]> = {
+  claude: [
+    { id: 'claude-haiku-5-5', label: 'Quick (Claude Haiku)' },
+    { id: 'claude-sonnet-5-5', label: 'Careful (Claude Sonnet)' },
+    { id: 'claude-opus-5-5', label: 'Most careful (Claude Opus)' },
+  ],
+  openai: [
+    { id: 'gpt-4o-mini', label: 'Quick (GPT-4o mini)' },
+    { id: 'gpt-4o', label: 'Careful (GPT-4o)' },
+  ],
+  gemini: [
+    { id: 'gemini-2.0-flash', label: 'Quick (Gemini Flash)' },
+    { id: 'gemini-2.5-pro', label: 'Careful (Gemini Pro)' },
+  ],
+};
+
+/** The provider and model the office uses now, and the models a person may pick; nothing when the AI is off. */
+export async function aiChoices(
+  tx: Knex.Transaction,
+  campusId: string,
+): Promise<{
+  provider: 'claude' | 'openai' | 'gemini';
+  usual: string;
+  models: { id: string; label: string }[];
+} | null> {
+  const env = process.env.AI_PROVIDER?.trim();
+  let provider: 'claude' | 'openai' | 'gemini';
+  let usual: string;
+  if (env === 'openai' || env === 'gemini' || env === 'claude') {
+    provider = env;
+    usual = process.env.AI_MODEL?.trim() || DEFAULT_MODEL[env];
+  } else {
+    const row = await connectionOf(tx, campusId, 'ai');
+    const chosen = row?.settings.provider;
+    if (row?.enabled !== true || secretOf(row) === undefined || chosen === undefined) return null;
+    provider = chosen;
+    usual = row.settings.model ?? DEFAULT_MODEL[chosen];
+  }
+  const models = [...MODELS[provider]];
+  if (!models.some((m) => m.id === usual))
+    models.unshift({ id: usual, label: `The office's usual (${usual})` });
+  return { provider, usual, models };
+}
+
+export async function runtimeAiClient(
+  tx: Knex.Transaction,
+  campusId: string,
+  model?: string,
+): Promise<AiClient> {
+  const picked = async (
+    provider: 'claude' | 'openai' | 'gemini',
+    usual: string,
+  ): Promise<string> => {
+    if (model === undefined) return usual;
+    const allowed = MODELS[provider].some((m) => m.id === model) || model === usual;
+    if (!allowed) throw new Refusal(400, 'UNKNOWN_MODEL', 'Pick a model from the list.');
+    return Promise.resolve(model);
+  };
   const provider = process.env.AI_PROVIDER?.trim();
   const key = process.env.AI_API_KEY?.trim();
   if (provider === 'openai' || provider === 'gemini' || provider === 'claude') {
     return aiClientFromSettings({
       provider,
-      model: process.env.AI_MODEL?.trim() || DEFAULT_MODEL[provider],
+      model: await picked(provider, process.env.AI_MODEL?.trim() || DEFAULT_MODEL[provider]),
       ...(key === undefined || key === '' ? {} : { apiKey: new Secret(key) }),
       ...(process.env.AI_BASE_URL?.trim() ? { baseUrl: process.env.AI_BASE_URL.trim() } : {}),
     });
@@ -76,7 +138,7 @@ export async function runtimeAiClient(tx: Knex.Transaction, campusId: string): P
   return aiClientFromSettings(
     {
       provider: chosen,
-      model: row.settings.model ?? DEFAULT_MODEL[chosen],
+      model: await picked(chosen, row.settings.model ?? DEFAULT_MODEL[chosen]),
       apiKey: new Secret(secret),
     },
     outboundFetch,

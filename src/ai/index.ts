@@ -48,6 +48,14 @@ export interface AiClient {
   summarise(input: { title: string; text: string }): Promise<string>;
   /** Rewrites a passage as a person asked, keeping the facts; gives the new passage only (Batch 17). */
   rewrite(input: { title: string; passage: string; ask: string }): Promise<string>;
+  /**
+   * Tidies a whole paper: its title, its paragraphs whole, each sentence clear and correct, every fact,
+   * name, amount and date kept (Batch 17). Gives null when it cannot answer in the agreed shape.
+   */
+  improve(input: {
+    title: string;
+    paragraphs: string[];
+  }): Promise<{ title: string | null; paragraphs: string[] } | null>;
 }
 
 const KNOWN_TYPE_SET = new Set<string>(DOC_TYPE_KEYS);
@@ -169,6 +177,9 @@ export function standinAiClient(): AiClient {
     rewrite({ passage }) {
       return Promise.resolve(passage);
     },
+    improve() {
+      return Promise.resolve(null);
+    },
   };
 }
 
@@ -258,6 +269,29 @@ export function aiClientFromSettings(settings: AiSettings, fetchFn: FetchLike = 
       );
       return said.trim() === '' ? input.passage : said.trim().slice(0, 4000);
     },
+    async improve(input) {
+      const said = await complete(
+        'You tidy an office letter for printing. Keep every fact, name, number, amount and date exactly. Fix sentences, spelling, line breaks and paragraph breaks; join lines that were broken in the middle of a sentence; split a paragraph only where the subject changes; do not add or remove content. Answer with JSON only: {"title": string or null, "paragraphs": [string, ...]}.',
+        `Paper: ${input.title}\n\n${JSON.stringify(input.paragraphs).slice(0, 24000)}`,
+      );
+      try {
+        const json = /\{[\s\S]*\}/.exec(said)?.[0] ?? '';
+        const read = JSON.parse(json) as { title?: unknown; paragraphs?: unknown };
+        if (!Array.isArray(read.paragraphs) || read.paragraphs.some((p) => typeof p !== 'string'))
+          return null;
+        const paragraphs = (read.paragraphs as string[])
+          .map((p) => p.trim())
+          .filter((p) => p !== '');
+        if (paragraphs.length === 0) return null;
+        return {
+          title:
+            typeof read.title === 'string' && read.title.trim() !== '' ? read.title.trim() : null,
+          paragraphs,
+        };
+      } catch {
+        return null;
+      }
+    },
   };
 }
 
@@ -290,7 +324,7 @@ export function aiCompleter(
         },
         body: JSON.stringify({
           model: settings.model,
-          max_tokens: 1024,
+          max_tokens: 4096,
           temperature: 0.1,
           system,
           messages: [{ role: 'user', content: userPrompt }],

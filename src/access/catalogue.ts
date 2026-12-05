@@ -129,6 +129,7 @@ const staffWork = [
   'office.revision.withdraw',
   'office.copy.make',
   'office.print.make',
+  'office.paper.share',
   'office.scan.attach',
   'office.register.view',
   'office.register.add',
@@ -196,6 +197,8 @@ export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
     'office.connection.manage':
       'Connect Microsoft 365 and AI: paste their keys, test them, switch them on or off',
     'office.legacy.manage': 'Bring old files in, and merge papers that are exact twins',
+    'office.letterhead.manage': 'Add the office letterheads, and retire one that is no longer used',
+    'office.paper.share': 'Share the app’s link to a paper by mail, WhatsApp or its QR code',
   },
   roles: {
     staff: { label: 'Office staff', permissions: staffWork },
@@ -212,6 +215,7 @@ export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
         'office.revision.withdrawany',
         'office.register.strike',
         'office.legacy.manage',
+        'office.letterhead.manage',
       ],
     },
     // The admin runs the system and does not read the papers: no document permission is ever added here.
@@ -229,6 +233,7 @@ export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
         'office.login.manage',
         'office.person.manage',
         'office.connection.manage',
+        'office.letterhead.manage',
       ],
     },
     // The Chairman has nothing to click. His role lets him look, everywhere.
@@ -247,6 +252,7 @@ export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
         'office.mail.view',
         'office.mail.hide',
         'office.mail.chairman',
+        'office.paper.share',
         'office.ai.view',
         'office.ai.connect',
       ],
