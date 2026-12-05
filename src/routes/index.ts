@@ -6,6 +6,7 @@ import { CONNECTION_ROUTES } from './connections';
 import { DOCUMENT_ROUTES } from './documents';
 import { HISTORY_ROUTES } from './history';
 import { FILE_HISTORY_ROUTES } from './file-history';
+import { PREVIEW_ROUTES } from './preview';
 import { INBOX_ROUTES } from './inbox';
 import { lists } from './lists';
 import { LEGACY_ROUTES } from './legacy';
@@ -52,4 +53,5 @@ export const OFFICE_ROUTES: readonly RouteDefinition[] = [
   ...LEGACY_ROUTES,
   ...HISTORY_ROUTES,
   ...FILE_HISTORY_ROUTES,
+  ...PREVIEW_ROUTES,
 ];

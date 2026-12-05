@@ -1,0 +1,237 @@
+import { z } from 'zod';
+import { OFFICE_CATALOGUE } from '../access';
+import { Refusal } from '../http/errors';
+import { input } from '../http/input';
+import { route, type RouteDefinition } from '../http/route';
+import { enterBusiness, findBusiness } from '../services/businesses';
+import { addVersion, documents, findDocument, maySee, noSuchDocument } from '../services/documents';
+import { previewOf } from '../services/preview';
+import { catchUp } from '../services/revisions';
+import { OFFICE_SETTINGS, SETTING_DEFAULTS, readSetting } from '../services/settings';
+import { pdfOfFile } from '../text/clean';
+import { editWordParagraph, ParagraphMoved } from '../text/word-edit';
+import { safeName } from '../vault';
+import { runtimeAi } from './ai';
+import { lockPaper, refuseIfReadOnly } from './working';
+
+/**
+ * Reading a paper inside the app (Batch 17): the tagged view, the exact look as a PDF, and changing one
+ * paragraph from the preview, by hand or with the AI. The preview and its tags stay in the office.
+ */
+const paragraphChange = z.strictObject({
+  op: z.enum(['replace', 'add', 'remove'], {
+    error: 'Say whether to change, add or remove the paragraph.',
+  }),
+  index: z.number({ error: 'Pick the paragraph.' }).int().min(0).max(100_000),
+  expected: z.string({ error: 'Pick the paragraph.' }).max(20_000),
+  text: z
+    .string()
+    .trim()
+    .min(1, { error: 'Type the words of the paragraph.' })
+    .max(20_000, { error: 'Keep a paragraph under 20,000 letters.' })
+    .optional(),
+  viaAi: z.boolean().default(false),
+  note: z.string().trim().max(200).optional(),
+});
+
+export const PREVIEW_ROUTES: RouteDefinition[] = [
+  route({
+    method: 'get',
+    path: '/documents/:id/preview',
+    permission: 'office.document.view',
+    kind: 'read',
+    input: { params: z.object({ id: input.id() }) },
+    async work({ tx, params, access, vault }) {
+      const paper = await findDocument(tx, params.id);
+      const business = await findBusiness(tx, paper.business_id);
+      enterBusiness(access, business);
+      if (!maySee(access, paper, business)) throw noSuchDocument();
+      return { status: 200, body: await previewOf(tx, vault, paper) };
+    },
+  }),
+
+  route({
+    method: 'get',
+    path: '/documents/:id/pdf',
+    permission: 'office.document.view',
+    kind: 'read',
+    input: { params: z.object({ id: input.id() }) },
+    async work({ tx, params, access, vault }) {
+      const paper = await findDocument(tx, params.id);
+      const business = await findBusiness(tx, paper.business_id);
+      enterBusiness(access, business);
+      if (!maySee(access, paper, business)) throw noSuchDocument();
+      const pdf = await pdfOfFile(await vault.read(paper.vault_item_id), paper.ext);
+      if (pdf === null) {
+        throw new Refusal(
+          409,
+          'NO_EXACT_LOOK',
+          'This kind of file cannot be shown as it prints here. Read it in the tagged view, or open it in Word.',
+        );
+      }
+      return {
+        status: 200,
+        body: null,
+        file: { bytes: pdf, name: `${safeName(paper.title)}.pdf`, type: 'application/pdf' },
+      };
+    },
+  }),
+
+  route({
+    method: 'post',
+    path: '/documents/:id/paragraphs',
+    permission: 'office.document.edit',
+    kind: 'act',
+    input: { params: z.object({ id: input.id() }), body: paragraphChange },
+    async work({ tx, user, now, params, body, access, record, vault, actingAt }) {
+      const held = await lockPaper(tx, params.id, access);
+      if (held.paper.room !== 'working') {
+        throw new Refusal(
+          409,
+          'NOT_A_WORKING_PAPER',
+          'Only a working paper can be changed. A stamped copy never changes.',
+        );
+      }
+      refuseIfReadOnly(held.business, held.matter);
+      if (held.paper.ext.toLowerCase() !== 'docx') {
+        throw new Refusal(
+          409,
+          'CHANGE_IN_ITS_PROGRAM',
+          'Paragraphs are changed here only in Word files. Open this file in its own program to change it.',
+        );
+      }
+      if (body.op !== 'remove' && body.text === undefined) {
+        throw new Refusal(400, 'NO_WORDS', 'Type the words of the paragraph.');
+      }
+      // What Word saved since the app last looked is kept first, as its own version.
+      const { paper } = await catchUp(tx, vault, held.paper);
+      const grant = actingAt(held.place);
+      const name =
+        (
+          await tx
+            .withSchema('office')
+            .table('shadow_users')
+            .where('id', user.userId)
+            .first<{ display_name: string } | undefined>('display_name')
+        )?.display_name ?? 'A person';
+      const roleLabel = OFFICE_CATALOGUE.labelOf(grant.role) ?? grant.role;
+
+      let changed: Buffer;
+      try {
+        changed = editWordParagraph(await vault.read(paper.vault_item_id), {
+          op: body.op,
+          index: body.index,
+          expected: body.expected,
+          ...(body.text === undefined ? {} : { text: body.text }),
+          author: `${name} (${roleLabel}${body.viaAi ? ', with the AI' : ''})`,
+          at: now,
+        });
+      } catch (err) {
+        if (err instanceof ParagraphMoved) {
+          throw new Refusal(
+            409,
+            'PARAGRAPH_MOVED',
+            'This paragraph changed since you opened the paper. Look at it again, then make your change.',
+          );
+        }
+        throw err;
+      }
+
+      const saved = await vault.save(paper.vault_item_id, changed, now);
+      const version = await addVersion(
+        tx,
+        paper,
+        {
+          versionId: saved.versionId,
+          fingerprint: saved.fingerprint,
+          size: saved.size,
+          savedAt: now,
+        },
+        user.userId,
+        body.note ?? null,
+        { how: body.viaAi ? 'ai' : 'preview', role: grant.role, assignmentId: grant.assignmentId },
+      );
+      await documents(tx)
+        .where('id', paper.id)
+        .update({ fingerprint: saved.fingerprint, size: saved.size, updated_at: tx.fn.now() });
+      await record({
+        place: held.place,
+        recordType: 'document',
+        recordId: paper.id,
+        change: {
+          paragraph: { op: body.op, index: body.index, viaAi: body.viaAi },
+          version: version.n,
+          before: { fingerprint: paper.fingerprint },
+          after: { fingerprint: saved.fingerprint },
+        },
+      });
+      return { status: 201, body: { version: version.n } };
+    },
+  }),
+
+  route({
+    method: 'post',
+    path: '/documents/:id/ai-rewrite',
+    permission: 'office.document.edit',
+    // An act that changes nothing: the suggestion is only shown, and the person decides.
+    kind: 'act',
+    input: {
+      params: z.object({ id: input.id() }),
+      body: z.strictObject({
+        passage: z
+          .string()
+          .trim()
+          .min(1, { error: 'Pick the words for the AI.' })
+          .max(8_000, { error: 'Pick fewer words: at most 8,000 letters.' }),
+        ask: z
+          .string()
+          .trim()
+          .min(2, { error: 'Say what the AI should do.' })
+          .max(500, { error: 'Keep the ask under 500 letters.' }),
+      }),
+    },
+    async work({ tx, now, params, body, access, unchanged }) {
+      const paper = await findDocument(tx, params.id);
+      const business = await findBusiness(tx, paper.business_id);
+      // Asks "may this person change papers here?": the AI is offered only to who may then use its words.
+      enterBusiness(access, business);
+      if (!maySee(access, paper, business)) throw noSuchDocument();
+      unchanged();
+      if (paper.room === 'confidential') {
+        const allowed =
+          (await readSetting(
+            tx,
+            OFFICE_SETTINGS,
+            'ai.confidential',
+            { campusId: paper.campus_id, businessId: null },
+            now,
+          )) ?? SETTING_DEFAULTS['ai.confidential'];
+        if (!allowed) {
+          throw new Refusal(
+            403,
+            'CONFIDENTIAL',
+            'Papers of the Confidential room are not sent to the AI.',
+          );
+        }
+      }
+      const ai = await runtimeAi(tx, paper.campus_id);
+      if (!ai.on) {
+        throw new Refusal(
+          409,
+          'AI_OFF',
+          'The AI is not switched on. An admin switches it on in Connections.',
+        );
+      }
+      try {
+        const suggestion = await ai.client.rewrite({
+          title: paper.title,
+          passage: body.passage,
+          ask: body.ask,
+        });
+        return { status: 200, body: { suggestion } };
+      } catch {
+        throw new Refusal(503, 'AI_AWAY', 'The AI did not answer. Try again in a minute.');
+      }
+    },
+  }),
+];
