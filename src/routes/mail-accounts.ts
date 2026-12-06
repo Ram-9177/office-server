@@ -21,6 +21,23 @@ const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const noSuchAccount = () => new Refusal(404, 'NOT_FOUND', 'There is no such Microsoft account.');
 
 export const MAIL_ACCOUNT_ROUTES: RouteDefinition[] = [
+  // The names of the accounts a person may connect a mailbox in: no ids of tenants, no keys.
+  route({
+    method: 'get',
+    path: '/mail-accounts/choices',
+    permission: 'office.mail.connect',
+    kind: 'read',
+    async work({ tx, user, access }) {
+      access.reachIn(user.campusId);
+      const rows = await mailAccounts(tx)
+        .where({ campus_id: user.campusId, enabled: true })
+        .orderBy('name')
+        .select<{ id: string; name: string }[]>('id', 'name');
+      const primary = await connectionOf(tx, user.campusId, 'microsoft');
+      return { status: 200, body: { primary: primary?.enabled === true, rows } };
+    },
+  }),
+
   route({
     method: 'get',
     path: '/mail-accounts',

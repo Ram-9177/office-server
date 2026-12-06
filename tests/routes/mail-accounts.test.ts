@@ -174,6 +174,11 @@ describe('more Microsoft accounts under the umbrella', () => {
 
   it('is switched on only after Microsoft accepts its keys', async () => {
     later();
+    // Off and untested, it is not offered to whoever connects a mailbox.
+    expect((await as(PERSON.babu).get('/mail-accounts/choices')).body).toEqual({
+      primary: true,
+      rows: [],
+    });
     const list = (await as(PERSON.msFarah).get('/mail-accounts')).body as {
       primary: { connected: boolean };
       rows: { id: string }[];
@@ -199,6 +204,11 @@ describe('more Microsoft accounts under the umbrella', () => {
     ).toMatchObject({
       enabled: true,
     });
+    // Now it is offered: its name only, never its tenant, client or key.
+    const choices = (await as(PERSON.babu).get('/mail-accounts/choices')).body as {
+      rows: Record<string, unknown>[];
+    };
+    expect(choices.rows).toEqual([{ id, name: expect.any(String) as string }]);
   });
 });
 

@@ -7,6 +7,11 @@ Read this at the start of every sitting. **Keep it true:** change it at the end 
 - **All 15 batches (0 to 14) are built and tested** in both repositories. Batches 0 to 6 in Claude Code
   (3 Dec), 7 to 12 in Antigravity (4 Dec), 13 and 14 in Claude Code (4 Dec). See each batch's file in
   `build-plan/` and its note in `security-notes/`.
+- **Batch 18 (6 Dec)** on `feat/batch-18-mail-accounts`, cut from `feat/batch-17-file-history`: mail
+  really read from Microsoft (Inbox and Sent Items), more Microsoft accounts for a Business under the
+  office's umbrella, personal Gmail by forwarding only, and the AI beside a paper (ask about it, look in
+  the office, the web or deep research, with the model picked; change the whole paper as asked). Server
+  869 tests, web app 452, all green (Node 22 in the cloud). See `security-notes/batch-18.md`.
 - **Batch 13** reads scans by OCR, PDFs, and old .doc/.xls/.ppt files with the server's own programs;
   brings old files in from Legacy; merges exact twins. It also made the outside AI door read-only again
   (it could file, tag and write register lines).
