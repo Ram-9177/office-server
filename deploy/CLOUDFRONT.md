@@ -13,7 +13,7 @@ CloudFront talks to the server over HTTPS. Give the server its own name, for exa
 `origin.office.smru.edu.in` (an A record to the server's address), and add it to certbot:
 
 ```
-sudo certbot --nginx -d office.smru.edu.in -d origin.office.smru.edu.in
+sudo certbot --nginx -d origin.office.smru.edu.in
 ```
 
 Add `origin.office.smru.edu.in` to the `server_name` line of `/etc/nginx/sites-available/office`.
@@ -21,7 +21,7 @@ Add `origin.office.smru.edu.in` to the `server_name` line of `/etc/nginx/sites-a
 ## 2. A certificate for CloudFront
 
 In AWS Certificate Manager, **region us-east-1 (N. Virginia)** — CloudFront reads certificates only
-from there — request a public certificate for `office.smru.edu.in` (and `staging-office.smru.edu.in`).
+from there — request a public certificate for `office.smru.edu.in` (and `staging.office.smru.edu.in`).
 Validate it by DNS: add the CNAME record ACM shows.
 
 ## 3. The distribution
@@ -69,8 +69,8 @@ In `/etc/nginx/sites-available/office`, remove the `#` before
 `include snippets/office-origin-check.conf;`, then `sudo nginx -t && sudo systemctl reload nginx`.
 
 In the EC2 security group, change the HTTPS (443) rule's source from `0.0.0.0/0` to the managed
-prefix list **com.amazonaws.global.cloudfront.origin-facing**. Keep port 80 closed except while
-certbot renews (or renew by DNS). SSH only from your own address.
+prefix list **com.amazonaws.global.cloudfront.origin-facing**. Leave port 80 open to all: nginx only
+redirects there, and certbot needs it to renew the origin's certificate. SSH only from your own address.
 
 ## 5. Tell the server how many proxies stand in front
 
@@ -106,5 +106,5 @@ Then sign in twice from two browsers, sign out in one, and see the other asked t
 
 ## Staging
 
-The same steps with `staging-office.smru.edu.in`, `origin.staging-office.smru.edu.in`, its own secret,
+The same steps with `staging.office.smru.edu.in`, `origin-staging.office.smru.edu.in`, its own secret,
 and `nginx-staging.conf`. Staging keeps `X-Robots-Tag: noindex`.
