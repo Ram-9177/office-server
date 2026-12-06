@@ -38,6 +38,8 @@ describe('the office settings', () => {
       'mail.most_mb',
       'share.reasons',
       'ai.most_level',
+      'ai.daily_per_person',
+      'ai.monthly_office',
       'voice.most_minutes',
     ]);
     expect(rows.find((r) => r.key === 'ai.confidential')).toMatchObject({

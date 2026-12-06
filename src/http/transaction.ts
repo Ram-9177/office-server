@@ -2,6 +2,7 @@ import type { Request, RequestHandler } from 'express';
 import type { Knex } from 'knex';
 import { passUser, type PassUser } from '../auth';
 import { inScope } from '../db/scope';
+import { Refusal } from './errors';
 
 /** What a route gives back when it succeeded. A "no" is never given back: it is thrown, as a `Refusal`. */
 export interface Reply {
@@ -74,6 +75,17 @@ export function transactional(
       .then(() => {
         const user = passUser(req);
         return inScope(db, user, async (tx) => {
+          // Batch 21: a pass made before the person signed out (or changed their password, or had the
+          // login reset or switched off) is no longer taken. The same answer as any other bad pass.
+          const login = await tx
+            .withSchema('office')
+            .table('logins')
+            .where('user_id', user.userId)
+            .first<{ passes_valid_from: Date | null } | undefined>('passes_valid_from');
+          const from = login?.passes_valid_from;
+          if (from != null && (user.issuedAt ?? 0) * 1000 < from.getTime()) {
+            throw new Refusal(401, 'NOT_SIGNED_IN', 'Please sign in again.');
+          }
           const reply = await work({ tx, user, req, afterCommit: (each) => later.push(each) });
           if (reply.status < 200 || reply.status > 299) {
             // Rolls the transaction back. A route that wants to say no must throw a Refusal.

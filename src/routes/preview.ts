@@ -338,7 +338,7 @@ export const PREVIEW_ROUTES: RouteDefinition[] = [
           .optional(),
       }),
     },
-    async work({ tx, now, params, body, access, unchanged }) {
+    async work({ tx, user, now, params, body, access, unchanged }) {
       const paper = await findDocument(tx, params.id);
       const business = await findBusiness(tx, paper.business_id);
       // Asks "may this person change papers here?": the AI is offered only to who may then use its words.
@@ -362,7 +362,11 @@ export const PREVIEW_ROUTES: RouteDefinition[] = [
           );
         }
       }
-      const ai = await runtimeAi(tx, paper.campus_id, body.model);
+      const ai = await runtimeAi(tx, paper.campus_id, body.model, {
+        ...user,
+        at: now,
+        what: 'rewrite',
+      });
       if (!ai.on) {
         throw new Refusal(
           409,

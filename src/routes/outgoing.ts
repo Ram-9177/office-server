@@ -260,7 +260,7 @@ export const OUTGOING_ROUTES: RouteDefinition[] = [
         })
         .default({}),
     },
-    async work({ tx, now, params, body, access, vault, unchanged }) {
+    async work({ tx, user, now, params, body, access, vault, unchanged }) {
       const { paper } = await readablePaper(tx, params.id, access);
       unchanged();
       if (paper.ext.toLowerCase() !== 'docx') {
@@ -291,7 +291,11 @@ export const OUTGOING_ROUTES: RouteDefinition[] = [
           now,
         )) ??
           SETTING_DEFAULTS['ai.confidential']);
-      const ai = await runtimeAi(tx, paper.campus_id, body.model);
+      const ai = await runtimeAi(tx, paper.campus_id, body.model, {
+        ...user,
+        at: now,
+        what: 'improve',
+      });
       const asked = body.ask !== undefined && body.ask !== '';
       // A change the person asks for is the AI's work alone: the office's rules cannot stand in for it.
       if (asked && !ai.on) {

@@ -1,0 +1,7 @@
+# Batch 21, behind CloudFront: copy to /etc/nginx/snippets/office-origin-check.conf (root only, mode
+# 600), put the same long random value in CloudFront's origin header X-Origin-Verify, and uncomment the
+# include line in the site. A caller that comes round CloudFront, straight to the server, is refused.
+# The value is a secret: it lives on the server and in CloudFront only, never in Git.
+if ($http_x_origin_verify != "REPLACE-WITH-THE-LONG-RANDOM-VALUE") {
+    return 403;
+}

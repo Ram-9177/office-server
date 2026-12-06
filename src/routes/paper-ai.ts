@@ -98,7 +98,11 @@ export const PAPER_AI_ROUTES: RouteDefinition[] = [
           'Papers of the Confidential room are not sent to the AI.',
         );
       }
-      const ai = await runtimeResearcher(tx, paper.campus_id, body.model);
+      const ai = await runtimeResearcher(tx, paper.campus_id, body.model, {
+        ...user,
+        at: now,
+        what: body.research === 'deep' ? 'deep-research' : 'ask-paper',
+      });
       if (ai === null) {
         throw new Refusal(
           409,

@@ -17,6 +17,7 @@ import {
 } from '../ai';
 import type { AiSettings } from '../config';
 import { Refusal } from '../http/errors';
+import { spendAi, type AiSpender } from '../services/ai-budget';
 import { LEVEL_WORDS, LEVELS, levelOf, levelRank, type Level } from '../ai/levels';
 import { OFFICE_SETTINGS, readSetting, SETTING_DEFAULTS } from '../services/settings';
 import { input } from '../http/input';
@@ -54,14 +55,15 @@ export async function runtimeAi(
   tx: Knex.Transaction,
   campusId: string,
   model?: string,
+  who?: AiSpender,
 ): Promise<{ client: AiClient; on: boolean }> {
   const env = process.env.AI_PROVIDER?.trim();
   if (env === 'openai' || env === 'gemini' || env === 'claude') {
-    return { client: await runtimeAiClient(tx, campusId, model), on: true };
+    return { client: await runtimeAiClient(tx, campusId, model, who), on: true };
   }
   const row = await connectionOf(tx, campusId, 'ai');
   const on = row?.enabled === true && secretOf(row) !== undefined;
-  return { client: await runtimeAiClient(tx, campusId, model), on };
+  return { client: await runtimeAiClient(tx, campusId, model, who), on };
 }
 
 /**
@@ -150,6 +152,8 @@ export async function runtimeAiSettings(
   tx: Knex.Transaction,
   campusId: string,
   model?: string,
+  /** Batch 21: the person this use is counted against; none for the app's own work. */
+  who?: AiSpender,
 ): Promise<AiSettings | null> {
   const choices = await aiChoices(tx, campusId);
   if (choices === null) return null;
@@ -160,6 +164,7 @@ export async function runtimeAiSettings(
   const env = process.env.AI_PROVIDER?.trim();
   if (env === 'openai' || env === 'gemini' || env === 'claude') {
     const key = process.env.AI_API_KEY?.trim();
+    if (who !== undefined) await spendAi(tx, who, picked);
     return {
       provider: env,
       model: picked,
@@ -170,6 +175,7 @@ export async function runtimeAiSettings(
   const row = await connectionOf(tx, campusId, 'ai');
   const secret = secretOf(row);
   if (secret === undefined) return null;
+  if (who !== undefined) await spendAi(tx, who, picked);
   return { provider: choices.provider, model: picked, apiKey: new Secret(secret) };
 }
 
@@ -177,8 +183,9 @@ export async function runtimeAiClient(
   tx: Knex.Transaction,
   campusId: string,
   model?: string,
+  who?: AiSpender,
 ): Promise<AiClient> {
-  const settings = await runtimeAiSettings(tx, campusId, model);
+  const settings = await runtimeAiSettings(tx, campusId, model, who);
   if (settings === null) return standinAiClient();
   // Keys from the environment call the company directly; keys pasted in the app go through the office's door.
   return process.env.AI_PROVIDER?.trim()
@@ -187,8 +194,13 @@ export async function runtimeAiClient(
 }
 
 /** One plain question to the office's AI with the picked model (Batch 19); null when the AI is off. */
-export async function runtimeCompleter(tx: Knex.Transaction, campusId: string, model?: string) {
-  const settings = await runtimeAiSettings(tx, campusId, model);
+export async function runtimeCompleter(
+  tx: Knex.Transaction,
+  campusId: string,
+  model?: string,
+  who?: AiSpender,
+) {
+  const settings = await runtimeAiSettings(tx, campusId, model, who);
   if (settings === null) return null;
   return {
     settings,
@@ -199,8 +211,13 @@ export async function runtimeCompleter(tx: Knex.Transaction, campusId: string, m
 }
 
 /** The research call with the office's AI and the picked model; null when the AI is off. */
-export async function runtimeResearcher(tx: Knex.Transaction, campusId: string, model?: string) {
-  const settings = await runtimeAiSettings(tx, campusId, model);
+export async function runtimeResearcher(
+  tx: Knex.Transaction,
+  campusId: string,
+  model?: string,
+  who?: AiSpender,
+) {
+  const settings = await runtimeAiSettings(tx, campusId, model, who);
   if (settings === null) return null;
   return {
     model: settings.model,
@@ -226,7 +243,7 @@ export const AI_ROUTES: RouteDefinition[] = [
         arrivalId: input.id('Pick a file from the Inbox.'),
       }),
     },
-    async work({ tx, user, body, access, vault, record, unchanged }) {
+    async work({ tx, now, user, body, access, vault, record, unchanged }) {
       const reach = access.reachIn(user.campusId);
       const { place, whole } = inboxPlace(access, user.campusId);
       access.requireAt(place);
@@ -259,7 +276,7 @@ export const AI_ROUTES: RouteDefinition[] = [
         .select<{ id: string; business_id: string; title: string }[]>('id', 'business_id', 'title');
 
       const suggested = await (
-        await runtimeAiClient(tx, user.campusId)
+        await runtimeAiClient(tx, user.campusId, undefined, { ...user, at: now, what: 'tags' })
       ).suggestTags({
         fileName: arrival.name,
         text,
@@ -306,7 +323,7 @@ export const AI_ROUTES: RouteDefinition[] = [
           .pipe(z.string().min(3).max(400)),
       }),
     },
-    async work({ tx, user, body, access, unchanged }) {
+    async work({ tx, now, user, body, access, unchanged }) {
       const reach = access.reachIn(user.campusId);
       const likeTerms = body.question
         .toLowerCase()
@@ -415,7 +432,7 @@ export const AI_ROUTES: RouteDefinition[] = [
       }
 
       const answer = await (
-        await runtimeAiClient(tx, user.campusId)
+        await runtimeAiClient(tx, user.campusId, undefined, { ...user, at: now, what: 'ask' })
       ).askOffice({ question: body.question, hits });
       unchanged();
       return { status: 200, body: answer };
@@ -432,7 +449,7 @@ export const AI_ROUTES: RouteDefinition[] = [
         documentId: input.id('Pick a paper.'),
       }),
     },
-    async work({ tx, user, body, access, vault, unchanged }) {
+    async work({ tx, now, user, body, access, vault, unchanged }) {
       const doc = await findDocument(tx, body.documentId);
       const { business } = await findMatter(tx, doc.matter_id);
       enterBusiness(access, business);
@@ -467,7 +484,11 @@ export const AI_ROUTES: RouteDefinition[] = [
       const authors = tracked?.authors.map((a) => a.author) ?? [];
 
       const draft = await (
-        await runtimeAiClient(tx, user.campusId)
+        await runtimeAiClient(tx, user.campusId, undefined, {
+          ...user,
+          at: now,
+          what: 'change-note',
+        })
       ).summariseChanges({
         title: doc.title,
         diffLines,

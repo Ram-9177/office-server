@@ -93,6 +93,14 @@ export const OFFICE_SETTINGS = defineSettings({
       'The highest AI level people may pick: 1 Low, 2 Medium, 3 Top, 4 Topmost (default 3, Top)',
     value: z.number().int().min(1).max(4),
   },
+  'ai.daily_per_person': {
+    label: 'How many times one person may use the AI in a day (default 150)',
+    value: z.number().int().min(1).max(10_000),
+  },
+  'ai.monthly_office': {
+    label: 'How many times the whole office may use the AI in a month (default 4,000)',
+    value: z.number().int().min(1).max(1_000_000),
+  },
   'voice.most_minutes': {
     label: 'The longest voice note, in minutes (default 5)',
     value: z.number().int().min(1).max(15),
@@ -122,6 +130,8 @@ export const SETTING_DEFAULTS = {
   'share.reasons': [...DEFAULT_REASONS],
   'voice.most_minutes': 5,
   'ai.most_level': 3,
+  'ai.daily_per_person': 150,
+  'ai.monthly_office': 4000,
 } as const;
 
 const values = (tx: Knex.Transaction) => tx.withSchema('office').table('setting_values');

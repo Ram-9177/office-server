@@ -386,6 +386,7 @@ describe('making a table append-only', () => {
     const kept = { guards: 'append_only_rows,append_only_table', rights: 'INSERT,SELECT' };
     expect(guarded).toEqual([
       { table_name: 'ai_calls', ...kept },
+      { table_name: 'ai_uses', ...kept },
       { table_name: 'door_log', ...kept },
       { table_name: 'edit_notes', ...kept },
       { table_name: 'edit_sessions', ...kept },

@@ -54,7 +54,7 @@ export const FIT_ROUTES: RouteDefinition[] = [
         useAi: z.boolean().default(true),
       }),
     },
-    async work({ tx, now, params, body, access, vault, unchanged }) {
+    async work({ tx, user, now, params, body, access, vault, unchanged }) {
       const { paper } = await readablePaper(tx, params.id, access);
       unchanged();
       if (paper.ext.toLowerCase() !== 'docx') {
@@ -83,7 +83,13 @@ export const FIT_ROUTES: RouteDefinition[] = [
           now,
         )) ?? SETTING_DEFAULTS['ai.confidential'];
       const aiMay = body.useAi && (paper.room !== 'confidential' || confidentialAllowed);
-      const ai = aiMay ? await runtimeCompleter(tx, paper.campus_id, body.model) : null;
+      const ai = aiMay
+        ? await runtimeCompleter(tx, paper.campus_id, body.model, {
+            ...user,
+            at: now,
+            what: 'align',
+          })
+        : null;
       if (ai === null) {
         return {
           status: 200,

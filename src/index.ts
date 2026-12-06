@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { Vaults } from './vault';
 import { microsoftGraphVaults } from './vault/graph';
 import { standinVaults } from './vault/standin';
+import { proxiesFrom } from './http/limits';
 import dotenv from 'dotenv';
 import { buildApp, type AppParts } from './app';
 import { loadPublicKey } from './auth';
@@ -79,6 +80,9 @@ function main(): void {
       db,
       // The files: a folder of this machine on a laptop. Production's vault is Microsoft's.
       vault: vaultFor(config, db),
+      // Batch 21: the proxies in front of the server, so a caller's own address is known for the limits:
+      // 1 behind nginx (the usual in production), 2 behind CloudFront and nginx. OFFICE_PROXIES says.
+      proxies: proxiesFrom(process.env.OFFICE_PROXIES, config.nodeEnv),
       // The first-visit setup page: the office and its first admin, made from the browser.
       setup: {
         db,

@@ -277,7 +277,11 @@ export const VOICE_ROUTES: RouteDefinition[] = [
         );
       }
       const choices = await aiChoices(tx, user.campusId);
-      const settings = await runtimeAiSettings(tx, user.campusId);
+      const settings = await runtimeAiSettings(tx, user.campusId, undefined, {
+        ...user,
+        at: now,
+        what: 'voice',
+      });
       if (choices === null || settings === null) {
         throw new Refusal(
           409,

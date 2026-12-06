@@ -24,6 +24,10 @@ Read this at the start of every sitting. **Keep it true:** change it at the end 
   offered (`ai.most_level`, default Top); anything with no level picked, and the app's own work
   (summaries, tags), uses the cheapest model. Research and alignment show their cost. Server 900, web
   app 493.
+- **Batch 21 (6 Dec)** on `feat/batch-21-security`, cut from Batch 20: Sri's twenty security points
+  checked one by one (`security-notes/batch-21.md`): sign-out ends every pass, limits on sign-in, calls
+  and costly work, a daily and monthly AI cap, a Content Security Policy and the other headers on every
+  nginx answer, and CloudFront in front (`deploy/CLOUDFRONT.md`).
 - **Batch 13** reads scans by OCR, PDFs, and old .doc/.xls/.ppt files with the server's own programs;
   brings old files in from Legacy; merges exact twins. It also made the outside AI door read-only again
   (it could file, tag and write register lines).
@@ -90,7 +94,8 @@ switching on for the account; other regions are blocked by the organisation's re
 - The kinds of paper are a fixed list in the code, not a setting yet.
 - The vault and the database are two stores. A stop between them can leave a file nobody points at. It is
   harmless and nothing sweeps it yet.
-- Sign-in: built (batch 6), authenticator QR picture added (batch 7); a pass cannot be ended early.
+- Sign-in: built (batch 6), authenticator QR picture added (batch 7). Since Batch 21 signing out ends every pass.
+- Rate limits are counted in the server's memory: right for one server process, not for several.
 - No file made by Microsoft Word itself has been tried; only files from python-docx, openpyxl and LibreOffice.
 - Microsoft 365 and mail were tested only against stand-ins; never against a real tenant or mailbox.
 - The comparison of versions had no screen test for refreshing after a save (mended 4 December): the

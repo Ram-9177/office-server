@@ -68,13 +68,13 @@ function jsonOf<T>(said: string): T | null {
 /** The search that thinks, as a function: the route below, and the AI panel on a paper (Batch 18). */
 export async function findInOffice(
   tx: Knex.Transaction,
-  user: { userId: string; campusId: string },
+  user: { userId: string; orgId: string; campusId: string },
   access: Pick<RouteAccess, 'reachIn' | 'may'>,
   now: Date,
   body: { question: string; model?: string },
 ) {
   const office = officeAsAWhole(user.campusId);
-  const ai = await runtimeAi(tx, user.campusId, body.model);
+  const ai = await runtimeAi(tx, user.campusId, body.model, { ...user, at: now, what: 'find' });
 
   // 1. What to look for.
   let queries = [body.question];

@@ -152,6 +152,8 @@ export const LOGIN_ROUTES: RouteDefinition[] = [
           failed: 0,
           locked_until: null,
           password_set_at: now,
+          // Batch 21: whoever was signed in with the old password is signed out.
+          passes_valid_from: now,
           ...(body.authenticator
             ? { totp_secret: null, totp_pending: null, totp_last_step: null }
             : {}),
@@ -205,7 +207,13 @@ export const LOGIN_ROUTES: RouteDefinition[] = [
         .update(
           body.on
             ? { off_at: null, off_by: null, failed: 0, locked_until: null, updated_at: tx.fn.now() }
-            : { off_at: now, off_by: user.userId, updated_at: tx.fn.now() },
+            : {
+                off_at: now,
+                off_by: user.userId,
+                // Batch 21: a login switched off ends its passes at once, not when they run out.
+                passes_valid_from: now,
+                updated_at: tx.fn.now(),
+              },
         )
         .returning<LoginRow[]>('*');
       if (done === undefined) throw noSuchLogin();
@@ -230,6 +238,33 @@ export const LOGIN_ROUTES: RouteDefinition[] = [
         .where({ user_id: user.userId, campus_id: user.campusId })
         .first<LoginRow | undefined>();
       return { status: 200, body: row === undefined ? { login: null } : showLogin(row, now) };
+    },
+  }),
+
+  route({
+    method: 'post',
+    path: '/me/sign-out',
+    permission: 'office.me.view',
+    kind: 'act',
+    // Batch 21: signing out ends every pass of this person's, on every device, at once.
+    async work({ tx, user, now, access, unchanged }) {
+      // Anyone signed in may sign themselves out, in whichever role: no role is asked for.
+      access.reachIn(user.campusId);
+      // Every pass made up to this very second ends (a pass says its time in whole seconds).
+      const from = new Date(
+        (Math.max(Math.floor(now.getTime() / 1000), user.issuedAt ?? 0) + 1) * 1000,
+      );
+      const row = await logins(tx)
+        .where({ user_id: user.userId, campus_id: user.campusId })
+        .first<LoginRow | undefined>();
+      if (row !== undefined) {
+        await logins(tx)
+          .where('id', row.id)
+          .update({ passes_valid_from: from, updated_at: tx.fn.now() });
+      }
+      // Not an act on the office's records: the login's own line says when its passes end.
+      unchanged();
+      return { status: 200, body: { signedOut: true } };
     },
   }),
 
@@ -263,6 +298,8 @@ export const LOGIN_ROUTES: RouteDefinition[] = [
           password_hash: await hashPassword(body.next),
           must_change: false,
           password_set_at: now,
+          // Batch 21: every other pass ends; the one in this browser was made at this moment or later.
+          passes_valid_from: new Date((user.issuedAt ?? Math.floor(now.getTime() / 1000)) * 1000),
           updated_at: tx.fn.now(),
         });
       await record({

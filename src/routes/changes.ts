@@ -325,7 +325,7 @@ export const CHANGE_ROUTES: RouteDefinition[] = [
           .optional(),
       }),
     },
-    async work({ tx, now, params, body, access, vault, unchanged }) {
+    async work({ tx, user, now, params, body, access, vault, unchanged }) {
       const sides = await twoSides(tx, vault, access, params.id, body);
       unchanged();
       const confidentialAllowed =
@@ -344,7 +344,11 @@ export const CHANGE_ROUTES: RouteDefinition[] = [
           'Papers of the Confidential room are not sent to the AI.',
         );
       }
-      const ai = await runtimeCompleter(tx, sides.paper.campus_id, body.model);
+      const ai = await runtimeCompleter(tx, sides.paper.campus_id, body.model, {
+        ...user,
+        at: now,
+        what: 'compare',
+      });
       if (ai === null) {
         throw new Refusal(
           409,

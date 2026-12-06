@@ -116,6 +116,8 @@ describe('where things live', () => {
         'paper_views',
         'voice_clips',
         'voice_notes',
+        // Each time a person used the AI, for the budget (Batch 21).
+        'ai_uses',
       ].sort(),
     );
   });

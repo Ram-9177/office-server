@@ -216,6 +216,7 @@ describe('every table is protected', () => {
       'ai_cache',
       'ai_calls',
       'ai_connections',
+      'ai_uses',
       'arrivals',
       'businesses',
       'connections',
@@ -284,7 +285,7 @@ describe('every table is protected', () => {
         permissive: 'PERMISSIVE',
       });
     }
-    expect(policies).toHaveLength(42);
+    expect(policies).toHaveLength(43);
   });
 
   it('the one table outside it, instance, holds only which office this is, written once and never changed', async () => {

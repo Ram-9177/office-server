@@ -159,6 +159,8 @@ and run the setup again with more people when someone joins. It is not in Git (i
 ```
 sudo cp deploy/office-server.service /etc/systemd/system/ && sudo systemctl daemon-reload
 sudo systemctl enable --now office-server && sudo journalctl -u office-server -n 20
+sudo mkdir -p /etc/nginx/snippets
+sudo cp deploy/nginx-security-headers.conf /etc/nginx/snippets/office-security-headers.conf
 sudo cp deploy/nginx.conf /etc/nginx/sites-available/office
 sudo ln -s /etc/nginx/sites-available/office /etc/nginx/sites-enabled/ && sudo nginx -t && sudo systemctl reload nginx
 sudo certbot --nginx -d office.smru.edu.in
