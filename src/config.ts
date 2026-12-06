@@ -14,6 +14,7 @@ export const SERVER_ENV_NAMES = [
   'MODULE_ID',
   'VAULT',
   'VAULT_DIR',
+  'OFFICE_STAGE',
   'SIGNIN_PRIVATE_KEY_PATH',
   'OFFICE_ORG_ID',
   'OFFICE_CAMPUS_ID',
@@ -399,7 +400,10 @@ export function loadConfig(env: Env): Config {
   };
   const kind = reader.value('VAULT', vaultSchema, LOCAL.vault, 'standin or microsoft');
   const dir = reader.optional('VAULT_DIR', pathSchema, LOCAL.vaultDir, 'the path of one folder');
-  if (kind === 'standin' && reader.nodeEnv === 'production') {
+  // Staging alone may keep its made-up files on its own disk (6 Dec, Sri): its database is refilled
+  // with made-up papers, which would otherwise have nowhere to live until Microsoft is connected.
+  const staging = reader.read('OFFICE_STAGE') === 'staging';
+  if (kind === 'standin' && reader.nodeEnv === 'production' && !staging) {
     reader.problems.push(
       'VAULT is standin. In production the files must live in the Microsoft 365 account: set VAULT to microsoft.',
     );

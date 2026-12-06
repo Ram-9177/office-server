@@ -28,7 +28,8 @@
     "load:year": "ts-node scripts/load/year.ts",
     "staging:seed": "ts-node scripts/admin/staging-seed.ts",
     "build": "tsc -p tsconfig.build.json",
-    "start": "node dist/index.js"
+    "start": "node dist/index.js",
+    "staging:story": "ts-node scripts/admin/staging-story.ts"
   },
   "dependencies": {
     "dotenv": "^18.0.10",

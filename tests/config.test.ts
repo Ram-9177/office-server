@@ -354,6 +354,18 @@ describe('config: where the files live', () => {
     expect(messageOf(() => loadConfig({ ...production, VAULT: 'standin' }))).toContain(
       'VAULT is standin. In production the files must live in the Microsoft 365 account',
     );
+    // Staging alone (6 Dec, Sri: heavy made-up data): its made-up files may stay on its own disk.
+    expect(
+      loadConfig({
+        ...production,
+        OFFICE_STAGE: 'staging',
+        VAULT: 'standin',
+        VAULT_DIR: '/srv/office-staging/vault',
+      }).vault,
+    ).toEqual({ kind: 'standin', dir: '/srv/office-staging/vault' });
+    expect(
+      messageOf(() => loadConfig({ ...production, OFFICE_STAGE: 'live', VAULT: 'standin' })),
+    ).toContain('VAULT is standin. In production the files must live in the Microsoft 365 account');
     expect(messageOf(() => loadConfig({ ...laptop, VAULT: 'dropbox' }))).toContain(
       'VAULT must be standin or microsoft.',
     );

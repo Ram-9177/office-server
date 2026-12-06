@@ -1,6 +1,6 @@
-import { chmodSync, writeFileSync } from 'node:fs';
+import { chmodSync, rmSync, writeFileSync } from 'node:fs';
 import { connectAsAdmin } from '../../src/db/knex';
-import { loadDbAdminSettings } from '../../src/config';
+import { loadConfig, loadDbAdminSettings } from '../../src/config';
 import { setScope } from '../../src/db/scope';
 import { SEEDED_ROLES } from '../../src/db/seeds/roles';
 import { CAMPUS, PERSON } from '../../src/db/seeds/people-and-structure';
@@ -38,6 +38,10 @@ async function main(): Promise<void> {
   const papers = Number(process.argv[process.argv.indexOf('--papers') + 1]) || 20_000;
   try {
     await resetDatabase(db);
+    // The made-up files of a staging that keeps them on its own disk go with its database: a paper's
+    // file left behind would stand in the way of the same title filed again.
+    const vault = loadConfig(process.env).vault;
+    if (vault.kind === 'standin') rmSync(vault.dir, { recursive: true, force: true });
     const printed: string[] = [];
     await db.transaction(async (trx) => {
       await setScope(trx, {

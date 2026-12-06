@@ -200,10 +200,65 @@ export const TODAY_ROUTES: RouteDefinition[] = [
                 'register_entries.direction',
               );
 
+      // How many in all (6 Dec): the lists show the newest few, the tiles on Today the whole count.
+      const lines = () =>
+        registerEntries(tx)
+          .where('register_entries.campus_id', user.campusId)
+          .whereIn('register_entries.business_id', withRegister)
+          .whereNull('register_entries.struck_at')
+          .andWhere((either) => {
+            void either
+              .where('register_entries.confidential', false)
+              .orWhereIn('register_entries.business_id', openRooms);
+          });
+      const howMany = async (q: { count: (c: string) => unknown }) =>
+        Number(((await q.count('* as n')) as { n: string | number }[])[0]?.n ?? 0);
+      const totals = {
+        cameIn: await howMany(
+          visible(documents(tx)).where(
+            'documents.created_at',
+            '>',
+            new Date(now.getTime() - 2 * DAY),
+          ),
+        ),
+        changed: changed.length,
+        wentOut:
+          withRegister.length === 0
+            ? 0
+            : await howMany(
+                lines()
+                  .where('register_entries.direction', 'outward')
+                  .where('register_entries.entered_at', '>', new Date(now.getTime() - 7 * DAY)),
+              ),
+        fallsDue:
+          withRegister.length === 0
+            ? 0
+            : await howMany(
+                lines()
+                  .whereNotNull('register_entries.due_date')
+                  .whereRaw('register_entries.due_date between ?::date and ?::date + 30', [
+                    today,
+                    today,
+                  ]),
+              ),
+        fallsDueThisWeek:
+          withRegister.length === 0
+            ? 0
+            : await howMany(
+                lines()
+                  .whereNotNull('register_entries.due_date')
+                  .whereRaw('register_entries.due_date between ?::date and ?::date + 7', [
+                    today,
+                    today,
+                  ]),
+              ),
+      };
+
       return {
         status: 200,
         body: {
           at: now.toISOString(),
+          totals,
           leftOpen: leftOpen.map((each) => ({
             id: each.id,
             title: each.title,
