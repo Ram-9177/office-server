@@ -1,6 +1,6 @@
 {
   "name": "office-server",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "private": true,
   "description": "The API of the UOS Office module",
   "engines": {
