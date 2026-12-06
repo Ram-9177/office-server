@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.0 — 6 December 2026
+
+- Everyone except the admin has the same features (Sri's ruling). The Confidential room, the Chairman's
+  mailbox and limited Businesses stay given by name; only the admin limits a Business or opens it.
+- Mark Final is refused while a paper holds suggestions nobody accepted; marks inside the office start at
+  the current Final; a paper's history shows each act at once.
+- The look of the whole app (ClearTax-like, light only), the AI in the top bar, the paper on its canvas,
+  Today's real totals; the Chairman greeted by his title; 44 px links; one main on every screen.
+- Staging fills itself with a working fortnight as every role (staging only, never live).
+- npm audit at 0.
+
 ## 1.0.0 — 6 December 2026
 
 The first release of the Chairman's Office app (office-server and office-ui carry the same number).
