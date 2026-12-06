@@ -1,3 +1,4 @@
+import { chmodSync, writeFileSync } from 'node:fs';
 import { connectAsAdmin } from '../../src/db/knex';
 import { loadDbAdminSettings } from '../../src/config';
 import { setScope } from '../../src/db/scope';
@@ -17,8 +18,10 @@ import { loadEnv, run } from '../db/lib/run';
  * and register lines. It runs only where the server's .env says `OFFICE_STAGE=staging` (written by
  * `deploy/first-install.sh staging`, never for live), and only with `--wipe-staging`.
  *
- * Each login gets a one-time password, printed here once and stored nowhere; it must be changed at the
- * first sign-in. What staging had (its connections, its own office) is gone: paste the connections
+ * Each login gets a one-time password, printed here once; it must be changed at the first sign-in.
+ * With `--logins-file <path>` (6 Dec, Sri: "load it from the code"; `deploy/update.sh staging` uses it)
+ * the same list is also kept in that file, readable only by the server's own user and root, so the
+ * made-up passwords can be read again on the server: `sudo cat <path>`. It is never in Git. What staging had (its connections, its own office) is gone: paste the connections
  * again. The made-up papers have no file in OneDrive: they are found and listed, not opened.
  */
 async function main(): Promise<void> {
@@ -76,15 +79,27 @@ async function main(): Promise<void> {
           })
           .onConflict(['campus_id', 'login'])
           .ignore();
-        printed.push(`  ${key.toLowerCase().padEnd(10)} ${password}`);
+        const roles = SEEDED_ROLES.filter((role) => role.user_id === person.id)
+          .map((role) => role.role.replace(/_/g, ' '))
+          .filter((role, at, all) => all.indexOf(role) === at)
+          .join(', ');
+        printed.push(`  ${key.toLowerCase().padEnd(10)} ${password}   ${roles}`);
       }
       await fillYear(trx, papers);
     });
-    console.log(
+    const list =
       `Staging holds the whole made-up office and a year of papers (${papers}).\n` +
-        'Logins (each password works once; it must be changed at first sign-in; shown only now):\n' +
-        printed.join('\n'),
-    );
+      'Logins (each password works once; it must be changed at first sign-in):\n' +
+      'login      one-time password  roles\n' +
+      printed.join('\n');
+    console.log(list);
+    const at = process.argv.indexOf('--logins-file');
+    const file = at === -1 ? undefined : process.argv[at + 1];
+    if (file !== undefined) {
+      writeFileSync(file, `${list}\n`, { mode: 0o600 });
+      chmodSync(file, 0o600);
+      console.log(`The same list is kept in ${file}, readable only on the server.`);
+    }
   } finally {
     await db.destroy();
   }
