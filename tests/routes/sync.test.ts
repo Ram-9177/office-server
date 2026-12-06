@@ -55,7 +55,7 @@ describe('sync tick and room status', () => {
 
   it('refuses sync tick and status for roles without inbox permissions', async () => {
     expect(no(await as(PERSON.msFarah).post('/sync/tick'))[0]).toBe(403);
-    expect(no(await as(PERSON.drIyer).post('/sync/tick'))[0]).toBe(403);
+    expect(no(await as(PERSON.anil).post('/sync/tick'))[0]).toBe(403);
     expect(no(await as(PERSON.msFarah).get('/sync/status'))[0]).toBe(403);
   });
 });

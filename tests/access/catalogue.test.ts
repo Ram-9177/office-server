@@ -170,6 +170,38 @@ describe("Office's own catalogue", () => {
     }
   });
 
+  it('office staff, the records owner and the Chairman do the same work; only the admin differs (Sri, 6 Dec)', () => {
+    const work = (role: string) =>
+      OFFICE_CATALOGUE.permissionsOf(role).filter((p) => !TRUSTS.includes(p));
+    const TRUSTS = ['office.limited.reach', 'office.confidential.open', 'office.mail.chairman'];
+    expect(work('records_owner').slice().sort()).toEqual(work('staff').slice().sort());
+    expect(work('chairman').slice().sort()).toEqual(work('staff').slice().sort());
+    for (const p of [
+      'office.document.stamp',
+      'office.revision.withdrawany',
+      'office.register.strike',
+      'office.business.manage',
+      'office.history.view',
+      'office.legacy.manage',
+    ])
+      expect(OFFICE_CATALOGUE.holds('staff', p), p).toBe(true);
+    // The admin's own work stays the admin's, and given to nobody else.
+    for (const p of [
+      'office.role.give',
+      'office.login.manage',
+      'office.person.manage',
+      'office.connection.manage',
+      'office.setting.manage',
+      'office.ai.manage',
+    ])
+      for (const role of ['staff', 'records_owner', 'chairman'])
+        expect(OFFICE_CATALOGUE.holds(role, p), `${role} · ${p}`).toBe(false);
+    // The trusts stay given by name: office staff and the records owner do not hold them by post.
+    for (const p of TRUSTS)
+      for (const role of ['staff', 'records_owner'])
+        expect(OFFICE_CATALOGUE.holds(role, p), `${role} · ${p}`).toBe(false);
+  });
+
   it('every permission of it is held by at least one role', () => {
     for (const permission of OFFICE_CATALOGUE.permissions) {
       const holders = OFFICE_CATALOGUE.roles.filter((role) =>

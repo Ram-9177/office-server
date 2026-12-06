@@ -66,7 +66,7 @@ describe('dropping a file into the Inbox', () => {
     expect(kept?.fingerprint).toBe(fingerprintOf(Buffer.from('the DPR, third draft')));
   });
 
-  it('the whole office sees what is waiting, newest first, with who dropped it; the admin and the Chairman do not', async () => {
+  it('the whole office sees what is waiting, newest first, with who dropped it; the admin does not', async () => {
     await drop('Document1.docx', 'a letter with no name yet', PERSON.suresh);
     const res = await as(PERSON.suresh).get('/inbox');
 
@@ -76,7 +76,8 @@ describe('dropping a file into the Inbox', () => {
       suggested: {},
     });
     expect((await as(PERSON.msFarah).get('/inbox')).status).toBe(403);
-    expect((await as(PERSON.drIyer).get('/inbox')).status).toBe(403);
+    // Since 6 Dec the Chairman works like everyone else (Sri): he sees the Inbox too.
+    expect((await as(PERSON.drIyer).get('/inbox')).status).toBe(200);
     expect(await waiting(PERSON.meena)).toEqual([]);
   });
 
@@ -385,12 +386,9 @@ describe('who may file where', () => {
     ).toBe('salaries');
   });
 
-  it('the Chairman and the admin file nothing; another office cannot touch this Inbox', async () => {
+  it('the admin files nothing; another office cannot touch this Inbox', async () => {
     const arrival = await drop('note for filing.txt', 'a note');
 
-    expect(
-      (await as(PERSON.drIyer).post(`/inbox/${arrival.id}/file`, form({ title: 'Note' }))).status,
-    ).toBe(403);
     expect(
       (await as(PERSON.msFarah).post(`/inbox/${arrival.id}/file`, form({ title: 'Note' }))).status,
     ).toBe(403);
@@ -609,6 +607,6 @@ describe('files saved straight into the shared Microsoft account', () => {
 
   it('only people who may add to the Inbox may look', async () => {
     expect((await as(PERSON.msFarah).post('/inbox/look')).status).toBe(403);
-    expect((await as(PERSON.drIyer).post('/inbox/look')).status).toBe(403);
+    expect((await as(PERSON.anil).post('/inbox/look')).status).toBe(403);
   });
 });

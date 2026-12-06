@@ -143,11 +143,26 @@ const staffWork = [
   'office.research.check',
 ];
 
+/** What everyone except the admin may do (Sri, 6 Dec 2026): what office staff did, and the records owner's work. */
+const work = [
+  ...staffWork,
+  'office.business.manage',
+  'office.matter.manage',
+  'office.role.view',
+  'office.history.view',
+  'office.document.refile',
+  'office.draft.deleteany',
+  'office.revision.withdrawany',
+  'office.register.strike',
+  'office.legacy.manage',
+  'office.letterhead.manage',
+];
+
 /**
  * The Office's own catalogue.
  *
  * The three working roles are those of the plan ("Roles and privileges"): office staff, the records
- * owner and the admin. The Chairman has nothing to click, and a role of his own so that he can look.
+ * owner and the admin. Since 6 Dec the first two and the Chairman hold the same work (Sri's ruling).
  * The last two are not posts: each names one thing a person is trusted with, on the Chairman's word.
  * Each step adds the lines of what it builds: its permissions here, and each one into the bundles of
  * the roles that hold it. The whole list is section 3 of `docs/build-plan/00_Plan_on_one_page.md`.
@@ -156,7 +171,9 @@ export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
   permissions: {
     'office.me.view': 'Enter the app, and see your own name and roles',
     'office.business.view': 'See the Businesses open to you',
-    'office.business.manage': 'Create, rename, limit, close or reopen a Business',
+    'office.business.manage': 'Create, rename, close or reopen a Business',
+    'office.business.limit':
+      'Limit a Business to named people, or open it to the whole office, and see every Business by name',
     'office.limited.reach': 'Reach every limited Business without being named for it',
     'office.matter.view': 'See the Matters of a Business',
     'office.matter.create': 'Create a Matter',
@@ -202,23 +219,11 @@ export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
     'office.setting.manage': 'Change the office’s settings: the limits and choices its rules use',
   },
   roles: {
-    staff: { label: 'Office staff', permissions: staffWork },
-    records_owner: {
-      label: 'Records owner',
-      permissions: [
-        ...staffWork,
-        'office.business.manage',
-        'office.matter.manage',
-        'office.role.view',
-        'office.history.view',
-        'office.document.refile',
-        'office.draft.deleteany',
-        'office.revision.withdrawany',
-        'office.register.strike',
-        'office.legacy.manage',
-        'office.letterhead.manage',
-      ],
-    },
+    // Sri, 6 Dec 2026: everyone except the admin has the same features. The three posts differ only in
+    // name; what reaches further (the Confidential room, the Chairman's mailbox, a limited Business) is
+    // given to a person by name, by the admin.
+    staff: { label: 'Office staff', permissions: work },
+    records_owner: { label: 'Records owner', permissions: work },
     // The admin runs the system and does not read the papers: no document permission is ever added here.
     admin: {
       label: 'Admin',
@@ -226,6 +231,7 @@ export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
         ...enter,
         'office.business.view',
         'office.business.manage',
+        'office.business.limit',
         'office.role.view',
         'office.role.give',
         'office.history.view',
@@ -238,25 +244,15 @@ export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
         'office.setting.manage',
       ],
     },
-    // The Chairman has nothing to click. His role lets him look, everywhere.
+    // The Chairman works like everyone else, and his post also reaches every Business, the Confidential
+    // room and his own mailbox.
     chairman: {
       label: 'Chairman',
       permissions: [
-        ...enter,
-        'office.business.view',
-        'office.matter.view',
+        ...work,
         'office.limited.reach',
-        'office.document.view',
         'office.confidential.open',
-        'office.register.view',
-        'office.search.use',
-        'office.mail.connect',
-        'office.mail.view',
-        'office.mail.hide',
         'office.mail.chairman',
-        'office.paper.share',
-        'office.ai.view',
-        'office.ai.connect',
       ],
     },
     // A trust, not a post: it opens the Confidential room wherever the person's other roles reach.

@@ -139,7 +139,6 @@ describe('Who changed what: editing sessions, tracked changes and version compar
 
   it('enforces role permissions, read-only rules, limited Businesses, and cross-org RLS', async () => {
     expect(no(await as(PERSON.msFarah).post(`/documents/${docId}/open-edit`))[0]).toBe(403);
-    expect(no(await as(PERSON.drIyer).post(`/documents/${docId}/open-edit`))[0]).toBe(403);
     expect(no(await as(PERSON.msFarah).get(`/documents/${docId}/changes`))[0]).toBe(403);
     expect(no(await as(PERSON.msFarah).get(`/documents/${docId}/compare?from=v1&to=v2`))[0]).toBe(
       403,
