@@ -2,6 +2,7 @@ import type { Knex } from 'knex';
 import { connectionOf, outboundFetch, secretOf } from '../connections/store';
 import { Secret } from '../secret';
 import { z } from 'zod';
+import { mailReaderOf } from '../services/mail-reach';
 import {
   aiCache,
   aiClientFromSettings,
@@ -14,7 +15,7 @@ import {
 import { Refusal } from '../http/errors';
 import { input } from '../http/input';
 import { route, type RouteDefinition } from '../http/route';
-import { mailMessages, type MailMessageRow } from '../mail';
+import { mailMessages, visibleMail, type MailMessageRow } from '../mail';
 import { inboxPlace } from '../services/arrivals';
 import {
   businesses,
@@ -294,15 +295,10 @@ export const AI_ROUTES: RouteDefinition[] = [
       }));
 
       if (access.may('office.mail.view', officeAsAWhole(user.campusId))) {
-        const seesChairman = access.may('office.mail.chairman', officeAsAWhole(user.campusId));
-        const mails = await mailMessages(tx)
-          .where('campus_id', user.campusId)
-          .whereNull('hidden_at')
-          .andWhere((vis) => {
-            void vis.where('visibility', 'office');
-            if (seesChairman) void vis.orWhere('visibility', 'chairman');
-            void vis.orWhereRaw('owner_ids @> ?::jsonb', [JSON.stringify([user.userId])]);
-          })
+        const mails = await visibleMail(
+          mailMessages(tx).where('campus_id', user.campusId).whereNull('hidden_at'),
+          await mailReaderOf(tx, user, access),
+        )
           .andWhere((any) => {
             for (const term of terms) {
               const pat = `%${term}%`;

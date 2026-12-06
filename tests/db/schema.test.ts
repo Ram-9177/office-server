@@ -110,6 +110,8 @@ describe('where things live', () => {
         'edit_notes',
         // Every mail sent or tried for a paper (Batch 17).
         'mail_sends',
+        // More Microsoft accounts under the office's umbrella, for mail (Batch 18).
+        'mail_accounts',
       ].sort(),
     );
   });

@@ -1,9 +1,15 @@
+import type { Knex } from 'knex';
 import { z } from 'zod';
+import { mailReaderOf } from '../services/mail-reach';
+import { mailAccounts, type MailAccountRow } from '../mail/accounts';
 import { Refusal } from '../http/errors';
 import { input, paged } from '../http/input';
-import { route, type RouteDefinition } from '../http/route';
+import { route, type RouteAccess, type RouteDefinition } from '../http/route';
+import type { Permission, Place } from '../access';
 import {
   ingestMailboxMessages,
+  mayReadMail,
+  visibleMail,
   mailboxes,
   mailMessages,
   mailNotices,
@@ -13,7 +19,13 @@ import {
   type MailMessageRow,
   type MailNoticeRow,
 } from '../mail';
-import { enterBusiness, officeAsAWhole, tidy } from '../services/businesses';
+import {
+  enterBusiness,
+  findBusiness,
+  officeAsAWhole,
+  placeOfBusiness,
+  tidy,
+} from '../services/businesses';
 import {
   documents,
   FILING_ROOMS,
@@ -28,6 +40,22 @@ import { pageOf } from '../services/reach';
 import { readTextOf } from '../services/texts';
 import { refuseStateMarks } from '../services/titles';
 import { paperTags, paperTitle } from './inbox';
+
+/**
+ * Where a mail act happens (Batch 18): the office, for someone whose role holds the whole office; else
+ * the mailbox's or the mail's Business, for someone whose role is in that Business only.
+ */
+async function mailPlace(
+  tx: Knex.Transaction,
+  user: { campusId: string },
+  access: Pick<RouteAccess, 'may'>,
+  permission: Permission,
+  businessId: string | null,
+): Promise<Place> {
+  const office = officeAsAWhole(user.campusId);
+  if (businessId === null || access.may(permission, office)) return office;
+  return placeOfBusiness(await findBusiness(tx, businessId));
+}
 
 const noSuchMailbox = () => new Refusal(404, 'NOT_FOUND', 'There is no such mailbox.');
 const noSuchMail = () => new Refusal(404, 'NOT_FOUND', 'There is no such email message.');
@@ -64,10 +92,18 @@ export const MAIL_ROUTES: RouteDefinition[] = [
     kind: 'read',
     input: { query: paged({}) },
     async work({ tx, user, query, access }) {
-      access.requireAt(officeAsAWhole(user.campusId));
+      // The whole office's mailboxes for an office-wide role; one's own for a role in a Business only.
+      const wholeOffice = access.may('office.mail.view', officeAsAWhole(user.campusId));
+      if (wholeOffice) access.requireAt(officeAsAWhole(user.campusId));
+      else if ((await mailReaderOf(tx, user, access)).businessIds.length === 0) {
+        throw new Refusal(403, 'NOT_ALLOWED', 'You may not read the office’s mail.');
+      }
       const found = mailboxes(tx)
         .leftJoin('shadow_users', 'shadow_users.id', 'mailboxes.owner_user_id')
-        .where('mailboxes.campus_id', user.campusId);
+        .where('mailboxes.campus_id', user.campusId)
+        .modify((q) => {
+          if (!wholeOffice) void q.where('mailboxes.owner_user_id', user.userId);
+        });
       const { total, rows } = await pageOf<MailboxRow & { owner_name: string | null }>(
         found,
         query,
@@ -109,13 +145,55 @@ export const MAIL_ROUTES: RouteDefinition[] = [
           })
           .default('office'),
         startDate: z.iso.date({ error: 'Give the start date as year-month-day.' }),
+        // Batch 18: the Microsoft account it lives in (none = the office's primary one), and its Business.
+        accountId: input.id().nullable().optional(),
+        businessId: input.id().nullable().optional(),
       }),
     },
     async work({ tx, user, body, access, record }) {
-      const place = officeAsAWhole(user.campusId);
+      const place = await mailPlace(
+        tx,
+        user,
+        access,
+        'office.mail.connect',
+        body.businessId ?? null,
+      );
       access.requireAt(place);
 
-      if (body.visibility === 'chairman' && !access.may('office.mail.chairman', place)) {
+      if (body.provider === 'gmail' || body.provider === 'imap') {
+        // Sri, 6 Dec: Gmail is mostly personal. Google lets no outside app read a personal Gmail
+        // without its own long review, and the office keeps no Google password: forwarding it is.
+        throw new Refusal(
+          400,
+          'FORWARD_GMAIL',
+          'The app reads Microsoft mailboxes only. In Gmail, forward this mail to a mailbox in the office’s Microsoft account (Settings → Forwarding, with a filter if only some mail should come), then connect that mailbox here.',
+        );
+      }
+      const accountId = body.accountId ?? null;
+      if (accountId !== null) {
+        const account = await mailAccounts(tx)
+          .where({ id: accountId, campus_id: user.campusId })
+          .first<MailAccountRow | undefined>();
+        if (account === undefined || !account.enabled) {
+          throw new Refusal(
+            400,
+            'NO_SUCH_ACCOUNT',
+            'Pick one of the office’s Microsoft accounts that is switched on.',
+          );
+        }
+      }
+      const businessId = body.businessId ?? null;
+      if (businessId !== null) {
+        const reader = await mailReaderOf(tx, user, access);
+        if (!reader.businessIds.includes(businessId)) {
+          throw new Refusal(400, 'NO_SUCH_BUSINESS', 'Pick a Business you work in.');
+        }
+      }
+
+      if (
+        body.visibility === 'chairman' &&
+        !access.may('office.mail.chairman', officeAsAWhole(user.campusId))
+      ) {
         throw new Refusal(
           403,
           'NOT_ALLOWED',
@@ -143,6 +221,8 @@ export const MAIL_ROUTES: RouteDefinition[] = [
           provider: body.provider,
           visibility: body.visibility,
           start_date: body.startDate,
+          account_id: accountId,
+          business_id: businessId,
         })
         .returning<MailboxRow[]>('*');
       if (made === undefined) throw new Error('The mailbox was not saved.');
@@ -156,6 +236,8 @@ export const MAIL_ROUTES: RouteDefinition[] = [
             address: made.address,
             provider: made.provider,
             visibility: made.visibility,
+            account: accountId,
+            business: businessId,
           },
         },
       });
@@ -171,13 +253,13 @@ export const MAIL_ROUTES: RouteDefinition[] = [
     kind: 'act',
     input: { params: z.object({ id: input.id() }) },
     async work({ tx, user, params, access, record, unchanged }) {
-      const place = officeAsAWhole(user.campusId);
-      access.requireAt(place);
       const box = await mailboxes(tx)
         .where({ id: params.id, campus_id: user.campusId })
         .forUpdate()
         .first<MailboxRow | undefined>();
       if (box === undefined) throw noSuchMailbox();
+      const place = await mailPlace(tx, user, access, 'office.mail.connect', box.business_id);
+      access.requireAt(place);
       if (box.owner_user_id !== user.userId) {
         throw new Refusal(
           403,
@@ -219,13 +301,13 @@ export const MAIL_ROUTES: RouteDefinition[] = [
         .default({ messages: [] }),
     },
     async work({ tx, user, now, params, body, access, record }) {
-      const place = officeAsAWhole(user.campusId);
-      access.requireAt(place);
       const box = await mailboxes(tx)
         .where({ id: params.id, campus_id: user.campusId })
         .forUpdate()
         .first<MailboxRow | undefined>();
       if (box === undefined) throw noSuchMailbox();
+      const place = await mailPlace(tx, user, access, 'office.mail.connect', box.business_id);
+      access.requireAt(place);
       if (box.owner_user_id !== user.userId) {
         throw new Refusal(403, 'NOT_YOURS', 'Only the mailbox owner can sync their mailbox.');
       }
@@ -270,30 +352,26 @@ export const MAIL_ROUTES: RouteDefinition[] = [
       }),
     },
     async work({ tx, user, query, access }) {
-      const place = officeAsAWhole(user.campusId);
-      access.requireAt(place);
-      const seesChairman = access.may('office.mail.chairman', place);
+      const who = await mailReaderOf(tx, user, access);
+      if (!who.office && who.businessIds.length === 0) {
+        throw new Refusal(403, 'NOT_ALLOWED', 'You may not read the office’s mail.');
+      }
 
-      const found = mailMessages(tx)
-        .where('campus_id', user.campusId)
-        .whereNull('hidden_at')
-        .andWhere((vis) => {
-          void vis.where('visibility', 'office');
-          if (seesChairman) void vis.orWhere('visibility', 'chairman');
-          void vis.orWhereRaw('owner_ids @> ?::jsonb', [JSON.stringify([user.userId])]);
-        })
-        .modify((qb) => {
-          const term = query.q;
-          if (term !== undefined && term !== '') {
-            const like = `%${term.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
-            void qb.andWhere((any) => {
-              void any
-                .whereRaw("tsv @@ websearch_to_tsquery('english', ?)", [term])
-                .orWhereILike('subject', like)
-                .orWhereILike('sender', like);
-            });
-          }
-        });
+      const found = visibleMail(
+        mailMessages(tx).where('campus_id', user.campusId).whereNull('hidden_at'),
+        who,
+      ).modify((qb) => {
+        const term = query.q;
+        if (term !== undefined && term !== '') {
+          const like = `%${term.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+          void qb.andWhere((any) => {
+            void any
+              .whereRaw("tsv @@ websearch_to_tsquery('english', ?)", [term])
+              .orWhereILike('subject', like)
+              .orWhereILike('sender', like);
+          });
+        }
+      });
 
       const { total, rows } = await pageOf<MailMessageRow>(found, query, [
         { column: 'sent_at', order: 'desc' },
@@ -350,13 +428,13 @@ export const MAIL_ROUTES: RouteDefinition[] = [
     kind: 'act',
     input: { params: z.object({ id: input.id() }) },
     async work({ tx, user, now, params, access, record, unchanged }) {
-      const place = officeAsAWhole(user.campusId);
-      access.requireAt(place);
       const row = await mailMessages(tx)
         .where({ id: params.id, campus_id: user.campusId })
         .forUpdate()
         .first<MailMessageRow | undefined>();
       if (row === undefined) throw noSuchMail();
+      const place = await mailPlace(tx, user, access, 'office.mail.hide', row.business_id);
+      access.requireAt(place);
       if (!row.owner_ids.includes(user.userId)) {
         throw new Refusal(
           403,
@@ -422,15 +500,7 @@ export const MAIL_ROUTES: RouteDefinition[] = [
         .forUpdate()
         .first<MailMessageRow | undefined>();
       if (mail === undefined) throw noSuchMail();
-      if (
-        mail.visibility === 'chairman' &&
-        !access.may('office.mail.chairman', officeAsAWhole(user.campusId))
-      ) {
-        throw noSuchMail();
-      }
-      if (mail.visibility === 'owner' && !mail.owner_ids.includes(user.userId)) {
-        throw noSuchMail();
-      }
+      if (!mayReadMail(mail, await mailReaderOf(tx, user, access))) throw noSuchMail();
       if (mail.filed_document_id !== null) {
         throw new Refusal(409, 'ALREADY_FILED', 'This email has already been filed.');
       }

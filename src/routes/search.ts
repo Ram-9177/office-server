@@ -1,15 +1,10 @@
 import { z } from 'zod';
+import { mailReaderOf } from '../services/mail-reach';
 import { OFFICE_CATALOGUE } from '../access';
 import { input, paged } from '../http/input';
 import { route, type RouteDefinition } from '../http/route';
-import {
-  businesses,
-  officeAsAWhole,
-  placeOfBusiness,
-  tidy,
-  type BusinessRow,
-} from '../services/businesses';
-import { mailMessages, showMail, type MailMessageRow } from '../mail';
+import { businesses, placeOfBusiness, tidy, type BusinessRow } from '../services/businesses';
+import { mailMessages, showMail, visibleMail, type MailMessageRow } from '../mail';
 import { DOC_TYPES } from '../services/kinds';
 import { pageOf, withinReach } from '../services/reach';
 import { registerEntries, showEntry, type RegisterRow } from '../services/registers';
@@ -302,28 +297,22 @@ export const SEARCH_ROUTES: RouteDefinition[] = [
       );
 
       // Matching emails the caller may read (hiding Personal, hidden emails, and Chairman-only mail unless trusted).
-      const seesChairmanMail = access.may('office.mail.chairman', officeAsAWhole(user.campusId));
-      const mailQuery = mailMessages(tx)
-        .where('campus_id', user.campusId)
-        .whereNull('hidden_at')
-        .andWhere((vis) => {
-          void vis.where('visibility', 'office');
-          if (seesChairmanMail) void vis.orWhere('visibility', 'chairman');
-          void vis.orWhereRaw('owner_ids @> ?::jsonb', [JSON.stringify([user.userId])]);
-        })
-        .andWhere((any) => {
-          if (exact) {
-            void any
-              .whereILike('subject', like)
-              .orWhereILike('sender', like)
-              .orWhereILike('body_text', like);
-            return;
-          }
+      const mailQuery = visibleMail(
+        mailMessages(tx).where('campus_id', user.campusId).whereNull('hidden_at'),
+        await mailReaderOf(tx, user, access),
+      ).andWhere((any) => {
+        if (exact) {
           void any
-            .whereRaw(`tsv @@ ${asked}`, [query.q])
-            .orWhereILike('subject', like)
-            .orWhereILike('sender', like);
-        });
+            .whereILike('subject', like)
+            .orWhereILike('sender', like)
+            .orWhereILike('body_text', like);
+          return;
+        }
+        void any
+          .whereRaw(`tsv @@ ${asked}`, [query.q])
+          .orWhereILike('subject', like)
+          .orWhereILike('sender', like);
+      });
       const mailPage = query.mailPage ?? 1;
       const inMail = await pageOf<MailMessageRow>(
         mailQuery,

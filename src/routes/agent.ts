@@ -10,7 +10,8 @@ import {
 import { documents } from '../services/documents';
 import { withinReach } from '../services/reach';
 import { OFFICE_SETTINGS, SETTING_DEFAULTS, readSetting } from '../services/settings';
-import { mailMessages } from '../mail';
+import { mailMessages, visibleMail } from '../mail';
+import { mailReaderOf } from '../services/mail-reach';
 import { runtimeAi } from './ai';
 
 /**
@@ -182,18 +183,14 @@ export const AGENT_ROUTES: RouteDefinition[] = [
 
       const mails = new Map<string, MailHit>();
       if (access.may('office.mail.view', office)) {
-        const seesChairman = access.may('office.mail.chairman', office);
+        const reader = await mailReaderOf(tx, user, access);
         for (const q of queries) {
           if (mails.size >= MOST_MAILS) break;
           const like = `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
-          const rows = await mailMessages(tx)
-            .where('campus_id', user.campusId)
-            .whereNull('hidden_at')
-            .andWhere((vis) => {
-              void vis.where('visibility', 'office');
-              if (seesChairman) void vis.orWhere('visibility', 'chairman');
-              void vis.orWhereRaw('owner_ids @> ?::jsonb', [JSON.stringify([user.userId])]);
-            })
+          const rows = await visibleMail(
+            mailMessages(tx).where('campus_id', user.campusId).whereNull('hidden_at'),
+            reader,
+          )
             .andWhere(
               (any) =>
                 void any

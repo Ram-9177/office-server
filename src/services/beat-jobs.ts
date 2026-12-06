@@ -3,6 +3,7 @@ import { runtimeAi } from '../routes/ai';
 import { canRead, HEAVY, readWithTools } from '../text/tools';
 import { extractText, MOST_BYTES, READERS } from '../text/extract';
 import { readingsOf } from '../text/diff';
+import { syncMailboxes } from '../mail/sync';
 import { VaultError, type Vault } from '../vault';
 import { OFFICE_SETTINGS, SETTING_DEFAULTS, readSetting } from './settings';
 
@@ -218,4 +219,6 @@ export async function afterEachBeat(
     await keepParagraphs(tx, vault, office.campusId);
   }
   await summariseVersions(tx, office.campusId, at);
+  // Batch 18: the office's mailboxes, from Microsoft.
+  await syncMailboxes(tx, office.campusId, at);
 }

@@ -142,3 +142,9 @@ export function showConnection(row: ConnectionRow | undefined, kind: ConnectionK
     updatedAt: row?.updated_at.toISOString() ?? null,
   };
 }
+
+/** Opens a sealed key kept in any table (Batch 18: the extra Microsoft accounts for mail). */
+export function openSealed(sealedKey: string | null): string | undefined {
+  if (sealedKey === null) return undefined;
+  return unseal(sealedKey, sealingKey);
+}
