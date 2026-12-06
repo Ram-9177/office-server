@@ -72,6 +72,26 @@ describe('GET /today', () => {
     expect(body.cameIn.map((each) => each.title)).toEqual(['Collector survey notice']);
   });
 
+  it('counts every line in its totals, while each list shows the newest eight (6 Dec)', async () => {
+    for (let n = 1; n <= 9; n += 1)
+      await file(`Routine letter ${n}`, MATTER.uniGeneral.id, PERSON.babu);
+    const body = (await as(PERSON.drIyer).get('/today')).body as {
+      cameIn: unknown[];
+      totals: { cameIn: number; wentOut: number; fallsDue: number; fallsDueThisWeek: number };
+    };
+    expect(body.cameIn).toHaveLength(8);
+    expect(body.totals).toEqual({
+      cameIn: 11,
+      changed: expect.any(Number) as number,
+      wentOut: 1,
+      fallsDue: 1,
+      fallsDueThisWeek: 0,
+    });
+    // Suresh is not named in the Family Business: its paper is not in his count.
+    const his = (await as(PERSON.suresh).get('/today')).body as { totals: { cameIn: number } };
+    expect(his.totals.cameIn).toBe(10);
+  });
+
   it('is refused to a role that may not see papers', async () => {
     expect(no(await as(PERSON.msFarah).get('/today'))[0]).toBe(403);
   });
