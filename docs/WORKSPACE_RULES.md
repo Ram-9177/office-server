@@ -18,7 +18,10 @@ The app follows the UOS framework and stack, the same as the Kitchen module.
 2. Working is pencil: one living file. Records is ink: frozen copies that are never changed.
 3. Every file belongs to one Business and one Matter.
 4. A Business's short code never changes. A Business or a Matter is closed, never deleted.
-5. Whoever did the work marks Final. Nobody approves in the app. The Chairman has nothing to click.
+5. Whoever did the work marks Final. Nobody approves in the app. Since 6 Dec 2026 (Sri) office staff, the
+   records owner and the Chairman have the same features; only the admin differs. The Confidential room, the
+   Chairman's mailbox and a limited Business are given to a person by name, by the admin, who alone limits a
+   Business or opens it to the whole office.
 6. Every stamp says who and why: the name comes from the sign-in, and a change note is always given.
 7. Nothing that leaves the office shows a revision or a version number.
 8. Files live in the vault, the one Microsoft 365 account. The database never holds a file.

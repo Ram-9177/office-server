@@ -161,7 +161,8 @@ describe('POST /businesses: creating a Business is a controlled step', () => {
     expect(
       (await as(PERSON.meena).post('/businesses', { code: 'SRU', name: 'City SRU', kind: 'trust' }))
         .status,
-    ).toBe(403);
+    ).toBe(201);
+    expect(column(await as(PERSON.anand).get('/businesses'))).not.toContain('City SRU');
   });
 
   it('what is sent is checked, with a sentence a person reads', async () => {
@@ -183,13 +184,49 @@ describe('POST /businesses: creating a Business is a controlled step', () => {
     expect((await send({ ...ok, owner: 'me' })).status).toBe(400);
   });
 
-  it('office staff and the Chairman cannot create one; nor can a keeper of another office here', async () => {
-    const body = { code: 'XX', name: 'Not Mine', kind: 'company' };
-
-    for (const person of [PERSON.babu, PERSON.drIyer, PERSON.kiran, PERSON.anil]) {
+  it('everyone but the admin creates one (Sri, 6 Dec); only the admin creates a limited one', async () => {
+    // A role for one Business only, or no role, creates nothing for the office.
+    for (const person of [PERSON.kiran, PERSON.anil]) {
+      const body = { code: 'XX', name: 'Not Mine', kind: 'company' };
       expect((await as(person).post('/businesses', body)).status, person.name).toBe(403);
     }
-    expect(column(await as(PERSON.drIyer).get('/businesses'))).not.toContain('Not Mine');
+    expect(
+      no(
+        await as(PERSON.babu).post('/businesses', {
+          code: 'XL',
+          name: 'Hidden One',
+          kind: 'company',
+          limited: true,
+        }),
+      ),
+    ).toEqual([
+      403,
+      'ONLY_THE_ADMIN_LIMITS',
+      'Only the admin limits a Business to named people, or opens one to the whole office. Ask the admin.',
+    ]);
+    const made = await as(PERSON.babu).post('/businesses', {
+      code: 'BB',
+      name: "Babu's Business",
+      kind: 'company',
+    });
+    expect(made.status).toBe(201);
+    expect(column(await as(PERSON.drIyer).get('/businesses'))).toContain("Babu's Business");
+    expect(
+      (
+        await as(PERSON.drIyer).post('/businesses', {
+          code: 'DI',
+          name: 'Iyer Desk',
+          kind: 'office',
+        })
+      ).status,
+    ).toBe(201);
+    for (const code of ['BB', 'DI']) {
+      const rows = (await as(PERSON.anand).get('/businesses?pageSize=50')).body as {
+        rows: { id: string; code: string }[];
+      };
+      const id = rows.rows.find((r) => r.code === code)?.id;
+      await as(PERSON.anand).post(`/businesses/${id}/close`, { reason: 'Made by a test' });
+    }
   });
 });
 
@@ -246,9 +283,24 @@ describe('PATCH /businesses/:id: the name can change, the short code never', () 
       'ALREADY_EXISTS',
       'Sunrise University (SRU) already exists. Open it instead of creating a second one.',
     ]);
+    // Office staff rename too (Sri, 6 Dec); who it is open to stays the admin's.
     expect(
       (await as(PERSON.babu).patch(`/businesses/${BUSINESS.trust.id}`, { name: 'Mine' })).status,
-    ).toBe(403);
+    ).toBe(200);
+    expect(
+      (
+        await as(PERSON.babu).patch(`/businesses/${BUSINESS.trust.id}`, {
+          name: 'Sunrise Educational Trust',
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      no(await as(PERSON.anand).patch(`/businesses/${BUSINESS.trust.id}`, { limited: true }))[1],
+    ).toBe('ONLY_THE_ADMIN_LIMITS');
+    // A limited Business he is not named for is no such Business to him, even by its id.
+    expect(
+      no(await as(PERSON.babu).patch(`/businesses/${BUSINESS.family.id}`, { name: 'Ours' }))[0],
+    ).toBe(404);
     expect((await as(PERSON.anand).patch(`/businesses/${BUSINESS.trust.id}`, {})).status).toBe(400);
     expect(
       (await as(PERSON.ravi).patch(`/businesses/${BUSINESS.trust.id}`, { name: 'Theirs' })).status,
@@ -257,7 +309,7 @@ describe('PATCH /businesses/:id: the name can change, the short code never', () 
 
   it('limiting a Business hides it at once from everyone who is not named, and opening it shows it again', async () => {
     const limit = (limited: boolean) =>
-      as(PERSON.anand).patch(`/businesses/${BUSINESS.trust.id}`, { limited });
+      as(PERSON.msFarah).patch(`/businesses/${BUSINESS.trust.id}`, { limited });
 
     expect((await limit(true)).body).toMatchObject({ limited: true, mayEnter: false });
     expect(column(await as(PERSON.babu).get('/businesses'))).not.toContain(
@@ -281,13 +333,20 @@ describe('closing a Business: closed, never deleted', () => {
   const close = (person = PERSON.anand, reason: unknown = 'The trust was wound up in 2026') =>
     as(person).post(`/businesses/${BUSINESS.trust.id}/close`, { reason });
 
-  it('needs a reason, and only a keeper of the list may do it', async () => {
+  it('needs a reason; nobody closes a limited Business they are not named for', async () => {
     expect(no(await close(PERSON.anand, ' '))).toEqual([
       400,
       'INVALID_INPUT',
       'Say in a few words why the Business is being closed.',
     ]);
-    expect((await close(PERSON.babu)).status).toBe(403);
+    expect((await close(PERSON.anil)).status).toBe(403);
+    expect(
+      no(
+        await as(PERSON.babu).post(`/businesses/${BUSINESS.family.id}/close`, {
+          reason: 'Not mine to close',
+        }),
+      )[0],
+    ).toBe(404);
   });
 
   it('a closed Business leaves the pick list, keeps its Matters to read, and takes nothing new', async () => {
@@ -301,7 +360,10 @@ describe('closing a Business: closed, never deleted', () => {
     expect(column(await as(PERSON.babu).get('/businesses'))).not.toContain(
       'Sunrise Educational Trust',
     );
+    // The two closed by the test of who creates one are there too.
     expect(column(await as(PERSON.babu).get('/businesses?state=closed'))).toEqual([
+      "Babu's Business",
+      'Iyer Desk',
       'Sunrise Educational Trust',
     ]);
     expect(column(await as(PERSON.babu).get('/businesses?state=all'))).toContain(

@@ -141,7 +141,7 @@ describe('E2: a suggestion nobody accepted never goes out', () => {
     };
     expect(history.rows.some((r) => r.what.startsWith('Accepted 2 suggestions'))).toBe(true);
     expect(
-      no(await as(PERSON.drIyer).post(`/documents/${paperId}/accept-changes`, { seen: 1 }))[0],
+      no(await as(PERSON.msFarah).post(`/documents/${paperId}/accept-changes`, { seen: 1 }))[0],
     ).toBe(403);
   });
 });

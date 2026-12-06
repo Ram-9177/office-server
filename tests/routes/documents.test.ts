@@ -200,10 +200,10 @@ describe('re-filing a paper: the records owner', () => {
     expect(await inVault('working', 'SRU/General', 'Hostel Block DPR.docx')).toBeDefined();
   });
 
-  it('office staff cannot re-file; nor can anyone move a paper into a Business they are not named for', async () => {
+  it('the admin cannot re-file; nor can anyone move a paper into a Business they are not named for', async () => {
     expect(
       (
-        await as(PERSON.babu).post(`/documents/${papers.dpr}/refile`, {
+        await as(PERSON.msFarah).post(`/documents/${papers.dpr}/refile`, {
           matterId: MATTER.banking.id,
         })
       ).status,

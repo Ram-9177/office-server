@@ -172,8 +172,8 @@ describe('MCP gateway, AI governance, and research checks', () => {
     expect(note).toMatchObject({ room: 'library', origin: 'ai', checked: false });
     aiNoteId = note.id;
 
-    // Chairman cannot mark research checked; Babu/staff can.
-    expect(no(await as(PERSON.drIyer).post(`/documents/${aiNoteId}/check`))[0]).toBe(403);
+    // The admin cannot mark research checked; Babu/staff can.
+    expect(no(await as(PERSON.msFarah).post(`/documents/${aiNoteId}/check`))[0]).toBe(403);
     const checkedRes = await as(PERSON.babu).post(`/documents/${aiNoteId}/check`);
     expect(checkedRes.status).toBe(200);
     expect((checkedRes.body as { checked: boolean }).checked).toBe(true);

@@ -73,6 +73,13 @@ screens of batches 1 to 3, in one commit) → `feat/batch-4` → `feat/batch-5` 
 | 17 | Built around the Chairman (Sri, 5 Dec): a heartbeat brings Word saves in each minute, tied to the person, role and Microsoft account; each paper's own history; clean copies, prints and the exact look with no tracked change, comment or saved name; reading a paper inside the app in the ledger look with every part tagged (role, date, time), as it goes out with no tag, changing a paragraph by hand or with the AI; search over every version with its summary, exact words and every mail; the morning page first; the office account's OneDrive; plain words. Then: mail sent from the office mailbox through a Power Automate flow the admin pastes in Connections; who is working on a paper now, and the note they leave when they finish; "Find it for me", where the AI works out what to look for and answers with a summary of each paper and mail it found; each version's summary on the card and in the preview. Then, by Sri's answers on the edge cases: suggestions nobody accepted never go out ("Accept them" is the person's choice); live presence on a paper, by paragraph; the next person reads the closing notes; a person's own Microsoft account wins; every mail attempt kept and one click sent once; a Today reminder for a note left unwritten; paragraphs kept per version so a paper opens without waiting on OneDrive; quick search results while the AI thinks; Admin → Settings; `npm run staging:seed` for staging only. Review: Sri's doc "Chairman's Office app — end-to-end review" |
 | 16 | Set up and connect from the app (Sri, 5 Dec: "no server login"): the first-visit setup page, Admin → Connections for Microsoft 365 and AI (Claude, OpenAI, Gemini) with keys pasted write-only and sealed; the server starts with none of it. Live on AWS Mumbai (`office.smru.edu.in`, `staging.office.smru.edu.in`) |
 
+## 6 December, evening: the walk and one feature list
+
+- The end-to-end walk of every role found six faults, all fixed with tests (Mark Final refused while
+  suggestions are open; marks start at the Final; history at once; one main; "Dr Iyer"; 44 px links).
+- Sri's ruling: everyone except the admin has the same features (`work` in `src/access/catalogue.ts`).
+  Limiting a Business is the admin's alone (`office.business.limit`); the trusts stay given by name.
+
 ## Gaps after Batch 16 (Sri asked for them, 5 Dec)
 
 A settings screen for the office's limits (law 10: the kinds of paper are still in the code); a status

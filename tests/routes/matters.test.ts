@@ -134,8 +134,7 @@ describe('creating a Matter: any staff member, while filing', () => {
     expect(no(await as(PERSON.kiran).post(inUni, { title: 'Not his' }))[0]).toBe(403);
   });
 
-  it('the Chairman and the admin create none; a title is needed', async () => {
-    expect((await as(PERSON.drIyer).post(inUni, { title: 'From the top' })).status).toBe(403);
+  it('the admin creates none; a title is needed', async () => {
     expect((await as(PERSON.msFarah).post(inUni, { title: 'From IT' })).status).toBe(403);
     expect(no(await as(PERSON.babu).post(inUni, { title: ' ' }))).toEqual([
       400,
@@ -146,17 +145,18 @@ describe('creating a Matter: any staff member, while filing', () => {
   });
 });
 
-describe('renaming, closing and reopening a Matter: the records owner', () => {
-  it('office staff cannot do any of it', async () => {
+describe('renaming, closing and reopening a Matter: anyone but the admin', () => {
+  it('the admin cannot do any of it (office staff can, since 6 Dec)', async () => {
     const id = MATTER.banking.id;
 
-    expect((await as(PERSON.babu).patch(`/matters/${id}`, { title: 'Banks' })).status).toBe(403);
-    expect((await as(PERSON.babu).post(`/matters/${id}/close`, { reason: 'Done' })).status).toBe(
+    expect((await as(PERSON.msFarah).patch(`/matters/${id}`, { title: 'Banks' })).status).toBe(403);
+    expect((await as(PERSON.msFarah).post(`/matters/${id}/close`, { reason: 'Done' })).status).toBe(
       403,
     );
-    expect((await as(PERSON.babu).post(`/matters/${id}/reopen`)).status).toBe(403);
+    expect((await as(PERSON.msFarah).post(`/matters/${id}/reopen`)).status).toBe(403);
     expect(
-      (await as(PERSON.babu).post(`/matters/${id}/merge`, { intoId: MATTER.uniGeneral.id })).status,
+      (await as(PERSON.msFarah).post(`/matters/${id}/merge`, { intoId: MATTER.uniGeneral.id }))
+        .status,
     ).toBe(403);
   });
 

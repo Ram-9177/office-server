@@ -211,7 +211,7 @@ describe('POST /documents/:id/paragraphs', () => {
     expect(no(stale).slice(0, 2)).toEqual([409, 'PARAGRAPH_MOVED']);
     expect(
       no(
-        await as(PERSON.drIyer).post(`/documents/${letter}/paragraphs`, {
+        await as(PERSON.msFarah).post(`/documents/${letter}/paragraphs`, {
           op: 'remove',
           index: 0,
           expected: 'x',

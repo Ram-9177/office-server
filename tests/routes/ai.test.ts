@@ -123,12 +123,12 @@ describe('in-app AI: suggest-tags, ask, and summarise-changes', () => {
     expect((draft.body as { draftNote: string }).draftNote).toContain('Hostel Block DPR');
     expect((draft.body as { authors: string[] }).authors).toContain('Babu');
 
-    // Confidential excluded and Chairman refused stamp permission.
+    // Confidential excluded; the admin, who may not stamp, is refused (the Chairman may, since 6 Dec).
     expect(
       no(await as(PERSON.babu).post('/ai/summarise-changes', { documentId: confidentialDocId }))[0],
     ).toBe(404);
     expect(
-      no(await as(PERSON.drIyer).post('/ai/summarise-changes', { documentId: workingDocId }))[0],
+      no(await as(PERSON.msFarah).post('/ai/summarise-changes', { documentId: workingDocId }))[0],
     ).toBe(403);
   });
 });

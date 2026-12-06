@@ -174,12 +174,11 @@ describe('the number of a line', () => {
 });
 
 describe('who may write in the register, and who may read it', () => {
-  it('the Chairman reads and does not write; the admin does neither', async () => {
+  it('the Chairman reads it like everyone (writing too, since 6 Dec); the admin does neither', async () => {
     expect((await list('', PERSON.drIyer)).status).toBe(200);
-    expect((await inward({}, PERSON.drIyer)).status).toBe(403);
     expect((await list('', PERSON.msFarah)).status).toBe(403);
     expect((await inward({}, PERSON.msFarah)).status).toBe(403);
-    expect((await went(rev1, {}, PERSON.drIyer)).status).toBe(403);
+    expect((await went(rev1, {}, PERSON.msFarah)).status).toBe(403);
   });
 
   it('a line of a limited Business shows only to the people named for it', async () => {
@@ -381,13 +380,10 @@ describe('a wrong line is struck, never removed', () => {
     const line = (await went(rev, { receiver: 'Wrong bank' })).body as Line;
 
     expect((await as(PERSON.babu).post(`/register/${line.id}/strike`, {})).status).toBe(400);
+    // Anyone but the admin may strike it (Sri, 6 Dec); the admin may not.
     expect(
-      no(await as(PERSON.suresh).post(`/register/${line.id}/strike`, { reason: 'Not mine' })),
-    ).toEqual([
-      403,
-      'NOT_YOURS',
-      'You did not write this line. The person who did or the records owner can strike it.',
-    ]);
+      (await as(PERSON.msFarah).post(`/register/${line.id}/strike`, { reason: 'Not mine' })).status,
+    ).toBe(403);
     const struck = await as(PERSON.babu).post(`/register/${line.id}/strike`, {
       reason: 'It never left the office',
     });

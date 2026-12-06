@@ -63,11 +63,12 @@ describe('GET /people and GET /roles: who is in the office, and who holds what',
     });
   });
 
-  it('office staff and the Chairman do not see who holds what', async () => {
+  it('office staff and the Chairman see who holds what (Sri, 6 Dec); someone with no role does not', async () => {
     for (const person of [PERSON.babu, PERSON.drIyer]) {
-      expect((await as(person).get('/roles')).status).toBe(403);
-      expect((await as(person).get('/people')).status).toBe(403);
+      expect((await as(person).get('/roles')).status).toBe(200);
+      expect((await as(person).get('/people')).status).toBe(200);
     }
+    expect((await as(PERSON.anil).get('/roles')).status).toBe(403);
   });
 });
 
