@@ -417,12 +417,15 @@ describe('printing on a letterhead, fitted and aligned', () => {
     );
   });
 
-  it('shows the paper as it will print, fitted and aligned, as a PDF; a look writes no history', async () => {
+  it('shows the paper as it will print, fitted and aligned, as a PDF; a look writes no history', async (ctx) => {
+    const { findTextTools, NO_TOOLS, useTextTools } = await import('../../src/text/tools');
+    const tools = await findTextTools();
+    // The PDF is made by LibreOffice: a machine without it (GitHub's) skips this, as the other tests do.
+    if (tools.soffice === undefined) ctx.skip();
     const before = (
       (await as(PERSON.babu).get(`/documents/${lease}/history`)).body as { rows: unknown[] }
     ).rows.length;
-    const { findTextTools, NO_TOOLS, useTextTools } = await import('../../src/text/tools');
-    useTextTools(await findTextTools());
+    useTextTools(tools);
     const res = await asBytes(
       as(PERSON.babu).post(`/documents/${lease}/fit-look`, {
         align: ['center', 'justify', 'right'],

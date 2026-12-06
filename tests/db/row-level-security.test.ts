@@ -602,7 +602,7 @@ describe('writing across the line', () => {
   it('in the end the table holds exactly what was allowed', async () => {
     const all = await rows<{ note: string }>(
       root,
-      'select note from office.test_notes order by note',
+      'select note from office.test_notes order by note collate "C"',
     );
 
     expect(all.map((row) => row.note)).toEqual([
