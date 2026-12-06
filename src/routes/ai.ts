@@ -17,6 +17,8 @@ import {
 } from '../ai';
 import type { AiSettings } from '../config';
 import { Refusal } from '../http/errors';
+import { LEVEL_WORDS, LEVELS, levelOf, levelRank, type Level } from '../ai/levels';
+import { OFFICE_SETTINGS, readSetting, SETTING_DEFAULTS } from '../services/settings';
 import { input } from '../http/input';
 import { route, type RouteDefinition } from '../http/route';
 import { mailMessages, visibleMail, type MailMessageRow } from '../mail';
@@ -69,25 +71,36 @@ export async function runtimeAi(
 export const MODELS: Record<'claude' | 'openai' | 'gemini', AiModel[]> = {
   // Used until the admin's test reads the live list from the company (Batch 18).
   claude: [
-    { id: 'claude-haiku-5-5', label: 'Quick (Claude Haiku)', web: true },
-    { id: 'claude-sonnet-5-5', label: 'Careful (Claude Sonnet)', web: true },
-    { id: 'claude-opus-5-5', label: 'Most careful (Claude Opus)', web: true },
+    { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5', web: true },
+    { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5', web: true },
+    { id: 'claude-opus-5-5', label: 'Claude Opus 5.5', web: true },
+    { id: 'claude-fable-5-2', label: 'Claude Fable 5.2', web: true },
   ],
   openai: [
-    { id: 'gpt-5.5', label: 'Careful (GPT-5.5)', web: true },
-    { id: 'gpt-6.2-astra', label: 'Most careful (GPT-6.2)', web: true },
+    { id: 'gpt-5.5', label: 'GPT-5.5', web: true },
+    { id: 'gpt-6.2-astra', label: 'GPT-6.2', web: true },
   ],
-  gemini: [{ id: 'gemini-3.8-flash', label: 'Quick (Gemini Flash)', web: true }],
+  gemini: [{ id: 'gemini-3.8-flash', label: 'Gemini Flash', web: true }],
+};
+
+/** A model as people pick it: its level, what the level is for, and how much it costs, in ₹ signs. */
+export type LevelledModel = AiModel & {
+  level: Level;
+  levelName: string;
+  says: string;
+  cost: string;
 };
 
 /** The provider and model the office uses now, and the models a person may pick; nothing when the AI is off. */
 export async function aiChoices(
   tx: Knex.Transaction,
   campusId: string,
+  at: Date = new Date(),
 ): Promise<{
   provider: 'claude' | 'openai' | 'gemini';
   usual: string;
-  models: AiModel[];
+  models: LevelledModel[];
+  mostLevel: Level;
 } | null> {
   const env = process.env.AI_PROVIDER?.trim();
   let provider: 'claude' | 'openai' | 'gemini';
@@ -104,10 +117,28 @@ export async function aiChoices(
     usual = row.settings.model ?? DEFAULT_MODEL[chosen];
     live = row.settings.models;
   }
-  const models = [...(live !== undefined && live.length > 0 ? live : MODELS[provider])];
-  if (!models.some((m) => m.id === usual))
-    models.unshift({ id: usual, label: `The office's usual (${usual})`, web: true });
-  return { provider, usual, models };
+  const found = [...(live !== undefined && live.length > 0 ? live : MODELS[provider])];
+  if (!found.some((m) => m.id === usual))
+    found.unshift({ id: usual, label: `The office's usual (${usual})`, web: true });
+  // Batch 20: each model at its level; none above the highest level the admin allows; cheapest first.
+  const most =
+    (await readSetting(tx, OFFICE_SETTINGS, 'ai.most_level', { campusId, businessId: null }, at)) ??
+    SETTING_DEFAULTS['ai.most_level'];
+  const mostLevel = LEVELS.at(most - 1) ?? 'top';
+  const models = found
+    .map((m) => {
+      const level = levelOf(provider, m.id);
+      const words = LEVEL_WORDS[level];
+      return { ...m, level, levelName: words.name, says: words.says, cost: words.cost };
+    })
+    .filter((m) => levelRank(m.level) <= most)
+    .sort((a, b) => levelRank(a.level) - levelRank(b.level));
+  if (models.length === 0) return null;
+  // With no level picked, the cheapest: the office's usual when it is one of the cheapest, else the first.
+  const lowest = models[0]?.level;
+  const cheapest =
+    models.find((m) => m.id === usual && m.level === lowest)?.id ?? models[0]?.id ?? usual;
+  return { provider, usual: cheapest, models, mostLevel };
 }
 
 /**

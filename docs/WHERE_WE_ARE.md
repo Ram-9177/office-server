@@ -19,6 +19,11 @@ Read this at the start of every sitting. **Keep it true:** change it at the end 
   by the AI or the rules, seen before it prints; voice notes, dictation and questions by voice in the
   language spoken (Gemini or OpenAI; off with Claude). Server 897 tests, web app 489. See
   `security-notes/batch-19.md`.
+- **Batch 20 (6 Dec)** on `feat/batch-20-ai-levels`, cut from Batch 19: the AI is picked by level (Low,
+  Medium, Top, Topmost) with its cost in ₹ signs, cheapest first; the admin sets the highest level
+  offered (`ai.most_level`, default Top); anything with no level picked, and the app's own work
+  (summaries, tags), uses the cheapest model. Research and alignment show their cost. Server 900, web
+  app 493.
 - **Batch 13** reads scans by OCR, PDFs, and old .doc/.xls/.ppt files with the server's own programs;
   brings old files in from Legacy; merges exact twins. It also made the outside AI door read-only again
   (it could file, tag and write register lines).

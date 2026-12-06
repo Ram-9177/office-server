@@ -88,6 +88,11 @@ export const OFFICE_SETTINGS = defineSettings({
         message: 'Each reason once.',
       }),
   },
+  'ai.most_level': {
+    label:
+      'The highest AI level people may pick: 1 Low, 2 Medium, 3 Top, 4 Topmost (default 3, Top)',
+    value: z.number().int().min(1).max(4),
+  },
   'voice.most_minutes': {
     label: 'The longest voice note, in minutes (default 5)',
     value: z.number().int().min(1).max(15),
@@ -116,6 +121,7 @@ export const SETTING_DEFAULTS = {
   'ai.deep_searches': 20,
   'share.reasons': [...DEFAULT_REASONS],
   'voice.most_minutes': 5,
+  'ai.most_level': 3,
 } as const;
 
 const values = (tx: Knex.Transaction) => tx.withSchema('office').table('setting_values');
