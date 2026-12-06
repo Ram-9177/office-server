@@ -60,6 +60,19 @@ export const OFFICE_SETTINGS = defineSettings({
     label: 'May the AI read papers of the Confidential room (default no)',
     value: z.boolean(),
   },
+  'ai.web_with_paper': {
+    label:
+      'May the paper’s words go to the AI company with a web or deep research question (default no: only the question goes)',
+    value: z.boolean(),
+  },
+  'ai.web_searches': {
+    label: 'How many web searches the AI may make for one quick research question (default 5)',
+    value: z.number().int().min(1).max(20),
+  },
+  'ai.deep_searches': {
+    label: 'How many web searches the AI may make for one deep research question (default 20)',
+    value: z.number().int().min(1).max(100),
+  },
   'mail.most_mb': {
     label: 'The largest file, in MB, that is sent by mail through Power Automate (default 20)',
     value: z.number().int().min(1).max(100),
@@ -71,6 +84,9 @@ export const SETTING_DEFAULTS = {
   'edit.visit_hours': 8,
   'ai.confidential': false,
   'mail.most_mb': 20,
+  'ai.web_with_paper': false,
+  'ai.web_searches': 5,
+  'ai.deep_searches': 20,
 } as const;
 
 const values = (tx: Knex.Transaction) => tx.withSchema('office').table('setting_values');

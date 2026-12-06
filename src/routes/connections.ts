@@ -1,6 +1,6 @@
 import type { Knex } from 'knex';
 import { z } from 'zod';
-import { aiCompleter, DEFAULT_MODEL } from '../ai';
+import { aiCompleter, DEFAULT_MODEL, listModels, type AiModel } from '../ai';
 import { createMicrosoftTokenProvider, externalApiHeaders } from '../auth/external';
 import {
   AI_PROVIDERS,
@@ -210,7 +210,9 @@ async function testFlow(row: ConnectionRow): Promise<{ ok: boolean; message: str
   }
 }
 
-async function testAi(row: ConnectionRow): Promise<{ ok: boolean; message: string }> {
+async function testAi(
+  row: ConnectionRow,
+): Promise<{ ok: boolean; message: string; models?: AiModel[] }> {
   const provider = row.settings.provider;
   const secret = secretOf(row);
   if (provider === undefined || row.secret_sealed === null) {
@@ -230,7 +232,15 @@ async function testAi(row: ConnectionRow): Promise<{ ok: boolean; message: strin
           ok: false,
           message: `${PROVIDER_NAME[provider]} answered with nothing. Check the model name.`,
         }
-      : { ok: true, message: `Connected to ${PROVIDER_NAME[provider]} (${model}).` };
+      : {
+          ok: true,
+          message: `Connected to ${PROVIDER_NAME[provider]} (${model}).`,
+          // The models this key may use, read now from the company itself (Batch 18).
+          models: await listModels(
+            { provider, model, apiKey: new Secret(secret) },
+            outboundFetch,
+          ).catch(() => undefined),
+        };
   } catch (err) {
     const status = /status (\d+)/.exec(err instanceof Error ? err.message : '')?.[1];
     if (status === '401' || status === '403') {
@@ -591,7 +601,7 @@ export const CONNECTION_ROUTES: readonly RouteDefinition[] = [
       const office = officeAsAWhole(user.campusId);
       access.requireAt(office);
       const row = await rowFor(tx, user, params.kind);
-      const result =
+      const result: { ok: boolean; message: string; models?: AiModel[] } =
         params.kind === 'microsoft'
           ? await testMicrosoft(row)
           : params.kind === 'flow'
@@ -605,6 +615,9 @@ export const CONNECTION_ROUTES: readonly RouteDefinition[] = [
           check_ok: result.ok,
           check_message: result.message,
           ...(result.ok ? {} : { enabled: false }),
+          ...(result.models !== undefined && result.models.length > 0
+            ? { settings: { ...row.settings, models: result.models } }
+            : {}),
         },
         user.userId,
         false,

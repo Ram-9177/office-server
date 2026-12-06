@@ -127,7 +127,7 @@ const model = z
   .regex(/^[A-Za-z0-9._:-]{2,80}$/, { error: 'Pick a model from the list.' })
   .optional();
 
-async function readablePaper(
+export async function readablePaper(
   tx: Parameters<typeof documents>[0],
   id: string,
   access: Parameters<typeof enterBusiness>[0] & Parameters<typeof maySee>[0],
@@ -223,7 +223,16 @@ export const OUTGOING_ROUTES: RouteDefinition[] = [
     permission: 'office.document.edit',
     // A suggestion only: nothing is saved, so no history line; the person decides.
     kind: 'act',
-    input: { params: z.object({ id: input.id() }), body: z.strictObject({ model }).default({}) },
+    input: {
+      params: z.object({ id: input.id() }),
+      body: z
+        .strictObject({
+          model,
+          // Batch 18: what the person asks of the whole paper; none = tidy the layout only.
+          ask: z.string().trim().max(1000, { error: 'Keep it under 1,000 letters.' }).optional(),
+        })
+        .default({}),
+    },
     async work({ tx, now, params, body, access, vault, unchanged }) {
       const { paper } = await readablePaper(tx, params.id, access);
       unchanged();
@@ -256,15 +265,49 @@ export const OUTGOING_ROUTES: RouteDefinition[] = [
         )) ??
           SETTING_DEFAULTS['ai.confidential']);
       const ai = await runtimeAi(tx, paper.campus_id, body.model);
+      const asked = body.ask !== undefined && body.ask !== '';
+      // A change the person asks for is the AI's work alone: the office's rules cannot stand in for it.
+      if (asked && !ai.on) {
+        throw new Refusal(
+          409,
+          'AI_OFF',
+          'The AI is not switched on. An admin switches it on in Connections.',
+        );
+      }
+      if (asked && !confidentialAllowed) {
+        throw new Refusal(
+          403,
+          'CONFIDENTIAL',
+          'Papers of the Confidential room are not sent to the AI.',
+        );
+      }
       if (ai.on && confidentialAllowed) {
         try {
-          const improved = await ai.client.improve({ title: paper.title, paragraphs: words });
+          const improved = await ai.client.improve({
+            title: paper.title,
+            paragraphs: words,
+            ...(body.ask === undefined || body.ask === '' ? {} : { ask: body.ask }),
+          });
           if (improved !== null) {
             after = improved;
             by = 'ai';
           }
         } catch {
-          // The AI is away: the office's rules stand in, and the screen says so.
+          // The AI is away: the office's rules stand in for a tidy, and the screen says so.
+          if (asked) {
+            throw new Refusal(
+              424,
+              'AI_AWAY',
+              'The AI did not answer. Try again in a minute, or pick another model.',
+            );
+          }
+        }
+        if (asked && by !== 'ai') {
+          throw new Refusal(
+            424,
+            'AI_AWAY',
+            'The AI could not change the paper as asked. Try saying it another way.',
+          );
         }
       }
       return {

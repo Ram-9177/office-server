@@ -11,7 +11,10 @@ import {
   type AiClient,
   type AskCitation,
   type SuggestedTags,
+  aiResearcher,
+  type AiModel,
 } from '../ai';
+import type { AiSettings } from '../config';
 import { Refusal } from '../http/errors';
 import { input } from '../http/input';
 import { route, type RouteDefinition } from '../http/route';
@@ -62,20 +65,18 @@ export async function runtimeAi(
  * The models a person may pick for a piece of work (Batch 17): quick, careful and most careful, of the
  * provider the office connected, and the connection's own model. A model not on the list is never used.
  */
-export const MODELS: Record<'claude' | 'openai' | 'gemini', { id: string; label: string }[]> = {
+export const MODELS: Record<'claude' | 'openai' | 'gemini', AiModel[]> = {
+  // Used until the admin's test reads the live list from the company (Batch 18).
   claude: [
-    { id: 'claude-haiku-5-5', label: 'Quick (Claude Haiku)' },
-    { id: 'claude-sonnet-5-5', label: 'Careful (Claude Sonnet)' },
-    { id: 'claude-opus-5-5', label: 'Most careful (Claude Opus)' },
+    { id: 'claude-haiku-5-5', label: 'Quick (Claude Haiku)', web: true },
+    { id: 'claude-sonnet-5-5', label: 'Careful (Claude Sonnet)', web: true },
+    { id: 'claude-opus-5-5', label: 'Most careful (Claude Opus)', web: true },
   ],
   openai: [
-    { id: 'gpt-4o-mini', label: 'Quick (GPT-4o mini)' },
-    { id: 'gpt-4o', label: 'Careful (GPT-4o)' },
+    { id: 'gpt-5.5', label: 'Careful (GPT-5.5)', web: true },
+    { id: 'gpt-6.2-astra', label: 'Most careful (GPT-6.2)', web: true },
   ],
-  gemini: [
-    { id: 'gemini-2.0-flash', label: 'Quick (Gemini Flash)' },
-    { id: 'gemini-2.5-pro', label: 'Careful (Gemini Pro)' },
-  ],
+  gemini: [{ id: 'gemini-3.8-flash', label: 'Quick (Gemini Flash)', web: true }],
 };
 
 /** The provider and model the office uses now, and the models a person may pick; nothing when the AI is off. */
@@ -85,11 +86,12 @@ export async function aiChoices(
 ): Promise<{
   provider: 'claude' | 'openai' | 'gemini';
   usual: string;
-  models: { id: string; label: string }[];
+  models: AiModel[];
 } | null> {
   const env = process.env.AI_PROVIDER?.trim();
   let provider: 'claude' | 'openai' | 'gemini';
   let usual: string;
+  let live: AiModel[] | undefined;
   if (env === 'openai' || env === 'gemini' || env === 'claude') {
     provider = env;
     usual = process.env.AI_MODEL?.trim() || DEFAULT_MODEL[env];
@@ -99,11 +101,44 @@ export async function aiChoices(
     if (row?.enabled !== true || secretOf(row) === undefined || chosen === undefined) return null;
     provider = chosen;
     usual = row.settings.model ?? DEFAULT_MODEL[chosen];
+    live = row.settings.models;
   }
-  const models = [...MODELS[provider]];
+  const models = [...(live !== undefined && live.length > 0 ? live : MODELS[provider])];
   if (!models.some((m) => m.id === usual))
-    models.unshift({ id: usual, label: `The office's usual (${usual})` });
+    models.unshift({ id: usual, label: `The office's usual (${usual})`, web: true });
   return { provider, usual, models };
+}
+
+/**
+ * The settings the AI is called with for one piece of work: the office's company and key, and the model
+ * the person picked, which must be one of the office's list (the live list from the company, once the
+ * admin has tested the key). Nothing when the AI is off.
+ */
+export async function runtimeAiSettings(
+  tx: Knex.Transaction,
+  campusId: string,
+  model?: string,
+): Promise<AiSettings | null> {
+  const choices = await aiChoices(tx, campusId);
+  if (choices === null) return null;
+  if (model !== undefined && !choices.models.some((m) => m.id === model)) {
+    throw new Refusal(400, 'UNKNOWN_MODEL', 'Pick a model from the list.');
+  }
+  const picked = model ?? choices.usual;
+  const env = process.env.AI_PROVIDER?.trim();
+  if (env === 'openai' || env === 'gemini' || env === 'claude') {
+    const key = process.env.AI_API_KEY?.trim();
+    return {
+      provider: env,
+      model: picked,
+      ...(key === undefined || key === '' ? {} : { apiKey: new Secret(key) }),
+      ...(process.env.AI_BASE_URL?.trim() ? { baseUrl: process.env.AI_BASE_URL.trim() } : {}),
+    };
+  }
+  const row = await connectionOf(tx, campusId, 'ai');
+  const secret = secretOf(row);
+  if (secret === undefined) return null;
+  return { provider: choices.provider, model: picked, apiKey: new Secret(secret) };
 }
 
 export async function runtimeAiClient(
@@ -111,39 +146,25 @@ export async function runtimeAiClient(
   campusId: string,
   model?: string,
 ): Promise<AiClient> {
-  const picked = async (
-    provider: 'claude' | 'openai' | 'gemini',
-    usual: string,
-  ): Promise<string> => {
-    if (model === undefined) return usual;
-    const allowed = MODELS[provider].some((m) => m.id === model) || model === usual;
-    if (!allowed) throw new Refusal(400, 'UNKNOWN_MODEL', 'Pick a model from the list.');
-    return Promise.resolve(model);
+  const settings = await runtimeAiSettings(tx, campusId, model);
+  if (settings === null) return standinAiClient();
+  // Keys from the environment call the company directly; keys pasted in the app go through the office's door.
+  return process.env.AI_PROVIDER?.trim()
+    ? aiClientFromSettings(settings)
+    : aiClientFromSettings(settings, outboundFetch);
+}
+
+/** The research call with the office's AI and the picked model; null when the AI is off. */
+export async function runtimeResearcher(tx: Knex.Transaction, campusId: string, model?: string) {
+  const settings = await runtimeAiSettings(tx, campusId, model);
+  if (settings === null) return null;
+  return {
+    model: settings.model,
+    web: (await aiChoices(tx, campusId))?.models.find((m) => m.id === settings.model)?.web ?? true,
+    research: process.env.AI_PROVIDER?.trim()
+      ? aiResearcher(settings)
+      : aiResearcher(settings, outboundFetch),
   };
-  const provider = process.env.AI_PROVIDER?.trim();
-  const key = process.env.AI_API_KEY?.trim();
-  if (provider === 'openai' || provider === 'gemini' || provider === 'claude') {
-    return aiClientFromSettings({
-      provider,
-      model: await picked(provider, process.env.AI_MODEL?.trim() || DEFAULT_MODEL[provider]),
-      ...(key === undefined || key === '' ? {} : { apiKey: new Secret(key) }),
-      ...(process.env.AI_BASE_URL?.trim() ? { baseUrl: process.env.AI_BASE_URL.trim() } : {}),
-    });
-  }
-  const row = await connectionOf(tx, campusId, 'ai');
-  const secret = secretOf(row);
-  const chosen = row?.settings.provider;
-  if (row?.enabled !== true || secret === undefined || chosen === undefined) {
-    return standinAiClient();
-  }
-  return aiClientFromSettings(
-    {
-      provider: chosen,
-      model: await picked(chosen, row.settings.model ?? DEFAULT_MODEL[chosen]),
-      apiKey: new Secret(secret),
-    },
-    outboundFetch,
-  );
 }
 
 /**

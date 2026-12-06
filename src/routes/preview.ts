@@ -10,6 +10,7 @@ import { catchUp } from '../services/revisions';
 import { OFFICE_SETTINGS, SETTING_DEFAULTS, readSetting } from '../services/settings';
 import { acceptAllWordChanges, cleanFile, cleanPdf, pdfOfFile } from '../text/clean';
 import { readingsOf } from '../text/diff';
+import { wordsOf } from './paper-ai';
 import { editWordParagraph, ParagraphMoved } from '../text/word-edit';
 import { safeName } from '../vault';
 import { runtimeAi } from './ai';
@@ -306,6 +307,8 @@ export const PREVIEW_ROUTES: RouteDefinition[] = [
           title: paper.title,
           passage: body.passage,
           ask: body.ask,
+          // The whole paper goes with it, so the change fits the rest (Batch 18).
+          paper: await wordsOf(tx, paper),
         });
         return { status: 200, body: { suggestion } };
       } catch {

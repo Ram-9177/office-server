@@ -27,6 +27,8 @@ export interface MicrosoftPlain {
 export interface AiPlain {
   provider?: AiProvider;
   model?: string;
+  /** The models the key may use, as the company listed them at the last test (Batch 18). */
+  models?: { id: string; label: string; web: boolean }[];
 }
 
 export interface ConnectionRow {

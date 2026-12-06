@@ -29,7 +29,14 @@ describe('the office settings', () => {
     const res = await as(PERSON.msFarah).get('/settings');
     expect(res.status).toBe(200);
     const rows = (res.body as Rows).rows;
-    expect(rows.map((r) => r.key)).toEqual(['edit.visit_hours', 'ai.confidential', 'mail.most_mb']);
+    expect(rows.map((r) => r.key)).toEqual([
+      'edit.visit_hours',
+      'ai.confidential',
+      'ai.web_with_paper',
+      'ai.web_searches',
+      'ai.deep_searches',
+      'mail.most_mb',
+    ]);
     expect(rows.find((r) => r.key === 'ai.confidential')).toMatchObject({
       value: false,
       usual: false,
