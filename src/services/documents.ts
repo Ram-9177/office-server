@@ -1,3 +1,4 @@
+import { OFFICE_CATALOGUE } from '../access';
 import type { Knex } from 'knex';
 import type { Permission, Place } from '../access';
 import { Refusal } from '../http/errors';
@@ -52,6 +53,21 @@ export interface VersionRow {
   saved_at: Date;
   saved_by: string | null;
   note: string | null;
+  how: VersionHow | null;
+  saved_role: string | null;
+  saved_assignment_id: string | null;
+  word_account: string | null;
+}
+
+/** How a version came: dropped into the Inbox, saved in the app, saved in Word, changed in the preview, or with the AI. */
+export type VersionHow = 'inbox' | 'app' | 'word' | 'preview' | 'ai';
+
+/** Who saved a version beyond the person: the role they worked as, and the Microsoft account Word used. */
+export interface SavedAs {
+  how?: VersionHow;
+  role?: string | null;
+  assignmentId?: string | null;
+  wordAccount?: string | null;
 }
 
 export const documents = (tx: Knex.Transaction) => tx.withSchema('office').table('documents');
@@ -145,7 +161,9 @@ export function showDocument(row: DocumentRow) {
   };
 }
 
-export const showVersion = (row: VersionRow & { saved_by_name?: string | null }) => ({
+export const showVersion = (
+  row: VersionRow & { saved_by_name?: string | null; summary?: string | null },
+) => ({
   n: row.n,
   size: Number(row.size),
   fingerprint: row.fingerprint,
@@ -153,6 +171,12 @@ export const showVersion = (row: VersionRow & { saved_by_name?: string | null })
   // Empty when it was saved on the shared Microsoft account and nobody was signed in to the app.
   savedBy: row.saved_by === null ? null : { id: row.saved_by, name: row.saved_by_name ?? null },
   note: row.note,
+  // Batch 17: how it came, the role it was saved as, and the Microsoft account Word saved it under.
+  how: row.how ?? null,
+  role: row.saved_role ? (OFFICE_CATALOGUE.labelOf(row.saved_role) ?? row.saved_role) : null,
+  wordAccount: row.word_account ?? null,
+  // What this version says, in a line or two (Batch 17); empty until it is summarised.
+  summary: row.summary ?? null,
 });
 
 /** Another paper of the Matter that has this title and this kind of file. */
@@ -209,6 +233,7 @@ export async function addVersion(
   file: { versionId: string; fingerprint: string; size: number; savedAt: Date },
   savedBy: string | null,
   note: string | null = null,
+  as: SavedAs = {},
 ): Promise<VersionRow> {
   await documents(tx).where('id', document.id).forUpdate().first('id');
   const [{ last } = { last: 0 }] = await versions(tx)
@@ -226,6 +251,10 @@ export async function addVersion(
       saved_at: file.savedAt,
       saved_by: savedBy,
       note,
+      how: as.how ?? null,
+      saved_role: as.role ?? null,
+      saved_assignment_id: as.assignmentId ?? null,
+      word_account: as.wordAccount ?? null,
     })
     .returning<VersionRow[]>('*');
   if (made === undefined) throw new Error('The version was not written.');

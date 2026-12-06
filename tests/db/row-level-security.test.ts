@@ -206,6 +206,7 @@ describe('every table is protected', () => {
               coalesce((select array_agg(p.polname::text order by p.polname) from pg_policy p where p.polrelid = c.oid), '{}') as policies
          from pg_class c join pg_namespace n on n.oid = c.relnamespace
         where n.nspname = 'office' and c.relkind = 'r' and c.relname not like 'knex\\_%'
+          and c.relname <> 'instance'
         order by 1`,
     );
 
@@ -215,21 +216,28 @@ describe('every table is protected', () => {
       'ai_cache',
       'ai_calls',
       'ai_connections',
+      'ai_uses',
       'arrivals',
       'businesses',
+      'connections',
       'document_texts',
       'documents',
       'door_log',
+      'edit_notes',
       'edit_sessions',
       'history',
       'inbox',
+      'letterheads',
       'logins',
+      'mail_accounts',
       'mail_messages',
       'mail_notices',
+      'mail_sends',
       'mailboxes',
       'matters',
       'outbox',
       'outward_copies',
+      'paper_views',
       'print_scans',
       'prints',
       'register_counters',
@@ -243,7 +251,10 @@ describe('every table is protected', () => {
       'sync_state',
       'test_notes',
       'user_roles',
+      'version_texts',
       'versions',
+      'voice_clips',
+      'voice_notes',
     ]);
     for (const table of tables) {
       expect(table).toEqual({
@@ -274,7 +285,30 @@ describe('every table is protected', () => {
         permissive: 'PERMISSIVE',
       });
     }
-    expect(policies).toHaveLength(33);
+    expect(policies).toHaveLength(43);
+  });
+
+  it('the one table outside it, instance, holds only which office this is, written once and never changed', async () => {
+    // The sign-in must know the office before anyone has a pass (Batch 16), so this table cannot be
+    // behind a policy that needs one. It holds ids, the office's name and a moment: nothing about a person.
+    const columns = await rows<{ name: string }>(
+      root,
+      `select column_name as name from information_schema.columns
+        where table_schema = 'office' and table_name = 'instance' order by ordinal_position`,
+    );
+    expect(columns.map((each) => each.name)).toEqual([
+      'id',
+      'org_id',
+      'campus_id',
+      'office_name',
+      'set_up_at',
+    ]);
+    const rights = await rows<{ may: string }>(
+      root,
+      `select privilege_type as may from information_schema.role_table_grants
+        where table_schema = 'office' and table_name = 'instance' and grantee = 'office_app' order by 1`,
+    );
+    expect(rights.map((each) => each.may)).toEqual(['INSERT', 'SELECT']);
   });
 
   it("Knex's own two tables hold no office data, and the API login cannot read them at all", async () => {
@@ -568,7 +602,7 @@ describe('writing across the line', () => {
   it('in the end the table holds exactly what was allowed', async () => {
     const all = await rows<{ note: string }>(
       root,
-      'select note from office.test_notes order by note',
+      'select note from office.test_notes order by note collate "C"',
     );
 
     expect(all.map((row) => row.note)).toEqual([

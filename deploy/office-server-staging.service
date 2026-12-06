@@ -1,0 +1,27 @@
+# systemd unit for the STAGING API (port 3001). Copy to /etc/systemd/system/office-server-staging.service, then:
+#   sudo systemctl daemon-reload && sudo systemctl enable --now office-server-staging
+[Unit]
+Description=Chairman's Office API, staging
+After=network-online.target postgresql@16-staging.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=office
+Group=office
+WorkingDirectory=/srv/office-staging/office-server
+EnvironmentFile=/srv/office-staging/office-server/.env
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node dist/index.js
+Restart=on-failure
+RestartSec=5
+# The server needs nothing outside its folder, the keys, the temp folder for OCR, and the network.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/srv/office-staging/office-server
+ReadOnlyPaths=/srv/office-staging/keys
+
+[Install]
+WantedBy=multi-user.target

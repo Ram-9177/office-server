@@ -3,13 +3,16 @@ import type { Knex } from 'knex';
 import request, { type Response } from 'supertest';
 import { PERSON } from '../../src/db/seeds/people-and-structure';
 import { CAMPUS } from '../../src/db/seeds/people-and-structure';
-import type { Vault } from '../../src/vault';
+import type { Vault, Vaults } from '../../src/vault';
 import { realApp, testVaults } from './app';
 import { NOW, passFor } from './passes';
 
 type Person = (typeof PERSON)[keyof typeof PERSON];
 
 /** What a refused call answers with: the status, the short code, and the sentence the person reads. */
+/** Why a paper leaves, as every download, print, mail and share now says (Batch 19). */
+export const REASON = { pick: 'For our records', note: 'A copy for the office file' };
+
 export const no = (res: Response): [number, string, string] => {
   const body = res.body as { code: string; error: string };
   return [res.status, body.code, body.error];
@@ -75,3 +78,6 @@ export const column = <T = string>(res: Response, field = 'name'): T[] =>
 /** The vault of the head office in this test file: to look at what the app did, or to save into it as Word does. */
 export const headOfficeVault = (): Vault =>
   testVaults.of({ orgId: CAMPUS.aMain.orgId, campusId: CAMPUS.aMain.id });
+
+/** The vaults the test app uses, for a heartbeat that runs beside it. */
+export const testVaultsForTick = (): Vaults => testVaults;

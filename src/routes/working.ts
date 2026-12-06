@@ -1,4 +1,5 @@
 import type { Knex } from 'knex';
+import { cleanFile } from '../text/clean';
 import { z } from 'zod';
 import { Refusal } from '../http/errors';
 import { input } from '../http/input';
@@ -138,7 +139,7 @@ export const WORKING_ROUTES: RouteDefinition[] = [
         error: 'Attach a file. It is sent as it is, not as text.',
       }),
     },
-    async work({ tx, user, now, params, query, body, access, record, vault }) {
+    async work({ tx, user, now, params, query, body, access, record, vault, actingAt }) {
       const held = await lockPaper(tx, params.id, access);
       if (held.paper.room !== 'working') throw notWorking();
       refuseIfReadOnly(held.business, held.matter);
@@ -179,6 +180,11 @@ export const WORKING_ROUTES: RouteDefinition[] = [
         },
         user.userId,
         query.note === undefined || query.note === '' ? null : query.note,
+        {
+          how: 'app',
+          role: actingAt(held.place).role,
+          assignmentId: actingAt(held.place).assignmentId,
+        },
       );
       const [updated] = await documents(tx)
         .where('id', paper.id)
@@ -526,7 +532,12 @@ export const WORKING_ROUTES: RouteDefinition[] = [
       return {
         status: 201,
         body: null,
-        file: { bytes: await vault.read(revision.vault_item_id), name, type: typeOf(paper.ext) },
+        // Law 7: the copy that leaves holds no tracked change, comment or name saved inside the file.
+        file: {
+          bytes: await cleanFile(await vault.read(revision.vault_item_id), paper.ext),
+          name,
+          type: typeOf(paper.ext),
+        },
       };
     },
   }),

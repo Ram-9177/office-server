@@ -104,6 +104,8 @@ describe('every route except /health has a permission check', () => {
       'dev/bench-vault.ts',
       'dev/routes.ts',
       'routes/health.ts',
+      // The first-visit setup: nobody has a pass before the office exists (Batch 16). Its own tests.
+      'setup/routes.ts',
       'signin/routes.ts',
     ]);
     expect(sourceFilesWith(/app\[\w+(\.\w+)?\]\(/)).toEqual(['http/route.ts']);

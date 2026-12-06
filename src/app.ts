@@ -1,4 +1,6 @@
+import { setupRouter, type SetupParts } from './setup/routes';
 import { signInRouter, type SignInParts } from './signin/routes';
+import { COSTLY, limiter, USUAL_LIMITS, type Limits } from './http/limits';
 import express, { type Express } from 'express';
 import type { Knex } from 'knex';
 import { OFFICE_CATALOGUE, type Catalogue } from './access';
@@ -33,8 +35,17 @@ export interface AppParts {
   vault?: Vaults;
   /** The office's own sign-in. Without it, `/signin` does not exist and passes come from elsewhere. */
   signIn?: SignInParts;
+  /** The first-visit setup page's addresses (Batch 16). Without it, `/setup` does not exist. */
+  setup?: SetupParts;
   /** The stand-in for UOS's sign-in. Given only by a development server; see `src/dev/routes.ts`. */
   dev?: DevParts;
+  /** How often one caller may knock (Batch 21). The usual counts unless a test gives its own. */
+  limits?: Limits;
+  /**
+   * How many proxies stand in front of the server, so the caller's own address is read from
+   * X-Forwarded-For: 1 behind nginx alone, 2 behind CloudFront and nginx. None in the tests.
+   */
+  proxies?: number;
 }
 
 /** The most a caller may send in one request. */
@@ -54,6 +65,10 @@ export const FILE_LIMIT = '100mb';
 export function buildApp(parts: AppParts): Express {
   const app = express();
   app.disable('x-powered-by');
+  // Only the proxies we put there are believed about who is calling, never the caller itself.
+  if (parts.proxies !== undefined && parts.proxies > 0) app.set('trust proxy', parts.proxies);
+  const limits = parts.limits ?? USUAL_LIMITS;
+  const byAddress = limiter('sign-in', limits.signIn, (req) => req.ip ?? 'unknown');
 
   app.use(healthRouter);
   if (parts.dev !== undefined) {
@@ -68,10 +83,16 @@ export function buildApp(parts: AppParts): Express {
     );
   }
 
+  if (parts.setup !== undefined) {
+    // The first-visit setup: nobody has a pass before the office exists, so it comes before the pass check.
+    app.use('/setup', byAddress, setupRouter(parts.setup));
+  }
+
   if (parts.signIn !== undefined) {
     // The office's own sign-in: whoever calls it has no pass yet, so it comes before the pass check.
     app.use(
       '/signin',
+      (req, res, next) => (req.method === 'POST' ? byAddress(req, res, next) : next()),
       signInRouter({
         ...parts.signIn,
         db: parts.db,
@@ -89,6 +110,15 @@ export function buildApp(parts: AppParts): Express {
     }),
   );
 
+  // Per person, after the pass check: every call, and the costly ones more tightly.
+  app.use(limiter('every call', limits.everyCall, (req) => req.user?.userId ?? null));
+  app.use(
+    limiter('costly', limits.costly, (req) =>
+      (req.method !== 'GET' || req.path.endsWith('/pdf')) && COSTLY.test(req.path)
+        ? (req.user?.userId ?? null)
+        : null,
+    ),
+  );
   app.use(express.json({ limit: BODY_LIMIT }));
   // A file comes in as its bytes, on the routes that take one, and as nothing else.
   app.use(express.raw({ type: 'application/octet-stream', limit: FILE_LIMIT }));

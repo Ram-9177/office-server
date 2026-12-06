@@ -7,6 +7,27 @@ Read this at the start of every sitting. **Keep it true:** change it at the end 
 - **All 15 batches (0 to 14) are built and tested** in both repositories. Batches 0 to 6 in Claude Code
   (3 Dec), 7 to 12 in Antigravity (4 Dec), 13 and 14 in Claude Code (4 Dec). See each batch's file in
   `build-plan/` and its note in `security-notes/`.
+- **Batch 18 (6 Dec)** on `feat/batch-18-mail-accounts`, cut from `feat/batch-17-file-history`: mail
+  really read from Microsoft (Inbox and Sent Items), more Microsoft accounts for a Business under the
+  office's umbrella, personal Gmail by forwarding only, and the AI beside a paper (ask about it, look in
+  the office, the web or deep research, with the model picked; change the whole paper as asked). Server
+  869 tests, web app 452, all green (Node 22 in the cloud). See `security-notes/batch-18.md`.
+- **Batch 19 (6 Dec)** on `feat/batch-19-compare-print-voice`, cut from `feat/batch-18-mail-accounts`:
+  a reason and a note whenever a paper is downloaded, printed, mailed or shared; "changed since you last
+  looked" and since any version; side by side with any version or another paper, a paragraph brought in,
+  the AI asked about the two; printing on a letterhead (or one added there and then), fitted and aligned
+  by the AI or the rules, seen before it prints; voice notes, dictation and questions by voice in the
+  language spoken (Gemini or OpenAI; off with Claude). Server 897 tests, web app 489. See
+  `security-notes/batch-19.md`.
+- **Batch 20 (6 Dec)** on `feat/batch-20-ai-levels`, cut from Batch 19: the AI is picked by level (Low,
+  Medium, Top, Topmost) with its cost in ₹ signs, cheapest first; the admin sets the highest level
+  offered (`ai.most_level`, default Top); anything with no level picked, and the app's own work
+  (summaries, tags), uses the cheapest model. Research and alignment show their cost. Server 900, web
+  app 493.
+- **Batch 21 (6 Dec)** on `feat/batch-21-security`, cut from Batch 20: Sri's twenty security points
+  checked one by one (`security-notes/batch-21.md`): sign-out ends every pass, limits on sign-in, calls
+  and costly work, a daily and monthly AI cap, a Content Security Policy and the other headers on every
+  nginx answer, and CloudFront in front (`deploy/CLOUDFRONT.md`).
 - **Batch 13** reads scans by OCR, PDFs, and old .doc/.xls/.ppt files with the server's own programs;
   brings old files in from Legacy; merges exact twins. It also made the outside AI door read-only again
   (it could file, tag and write register lines).
@@ -48,15 +69,33 @@ screens of batches 1 to 3, in one commit) → `feat/batch-4` → `feat/batch-5` 
 | 12 | In-app AI (`src/ai/`, `office.ai_cache`): Ask the office with citations, fingerprint-cached tag suggestions, and change-note drafting inside Mark Final |
 | 13 | OCR, PDFs and old Office files read with the server's own programs; old files from Legacy; twins merged; the outside AI door made read-only |
 | 14 | Production build and start; setup of the real office and first admin; a year of data and a fast search; going-live steps in `deploy/` |
+| 15 | People in the app (the admin adds a person with a login and roles), the Desk look, the ONE mark, deploy files for live and staging |
+| 17 | Built around the Chairman (Sri, 5 Dec): a heartbeat brings Word saves in each minute, tied to the person, role and Microsoft account; each paper's own history; clean copies, prints and the exact look with no tracked change, comment or saved name; reading a paper inside the app in the ledger look with every part tagged (role, date, time), as it goes out with no tag, changing a paragraph by hand or with the AI; search over every version with its summary, exact words and every mail; the morning page first; the office account's OneDrive; plain words. Then: mail sent from the office mailbox through a Power Automate flow the admin pastes in Connections; who is working on a paper now, and the note they leave when they finish; "Find it for me", where the AI works out what to look for and answers with a summary of each paper and mail it found; each version's summary on the card and in the preview. Then, by Sri's answers on the edge cases: suggestions nobody accepted never go out ("Accept them" is the person's choice); live presence on a paper, by paragraph; the next person reads the closing notes; a person's own Microsoft account wins; every mail attempt kept and one click sent once; a Today reminder for a note left unwritten; paragraphs kept per version so a paper opens without waiting on OneDrive; quick search results while the AI thinks; Admin → Settings; `npm run staging:seed` for staging only. Review: Sri's doc "Chairman's Office app — end-to-end review" |
+| 16 | Set up and connect from the app (Sri, 5 Dec: "no server login"): the first-visit setup page, Admin → Connections for Microsoft 365 and AI (Claude, OpenAI, Gemini) with keys pasted write-only and sealed; the server starts with none of it. Live on AWS Mumbai (`office.smru.edu.in`, `staging.office.smru.edu.in`) |
+
+## Gaps after Batch 16 (Sri asked for them, 5 Dec)
+
+A settings screen for the office's limits (law 10: the kinds of paper are still in the code); a status
+page (Microsoft, last sync, last backup, disk, certificate, version, errors); backups listed and
+downloadable in the app; a "STAGING" band; error mail through Power Automate; updates without the
+server (a button or deploys from GitHub: its own design); a copy in a second region (Hyderabad needs
+switching on for the account; other regions are blocked by the organisation's region lock).
+
+**Backups since 5 Dec:** nightly database dump on the machine (30 nights); the same dump copied to
+`s3://smru-office-backups-973122996770/{live,staging}/`, Object Lock in Governance mode for 30 days, kept
+90 days, the server's role may only upload there; a weekly restore check (Sundays 03:00 India time,
+`deploy/restore-check.sh`); the whole disk snapshotted daily (14 kept). Compliance mode needs Sri's yes.
 
 ## Known limits (say them to Sri, do not hide them)
 
-- A clean copy has a clean **name**. It does not yet remove tracked changes, comments or author names
-  **inside** a Word file. That needs a document tool, which needs Sri's yes.
+- Since Batch 17 a clean copy is clean inside too (tracked changes accepted, comments and saved names
+  removed), with Node's own tools. The browser's PDF viewer can still print the exact look without the
+  office's code: the app's "Print with a code" is the one that counts.
 - The kinds of paper are a fixed list in the code, not a setting yet.
 - The vault and the database are two stores. A stop between them can leave a file nobody points at. It is
   harmless and nothing sweeps it yet.
-- Sign-in: built (batch 6), authenticator QR picture added (batch 7); a pass cannot be ended early.
+- Sign-in: built (batch 6), authenticator QR picture added (batch 7). Since Batch 21 signing out ends every pass.
+- Rate limits are counted in the server's memory: right for one server process, not for several.
 - No file made by Microsoft Word itself has been tried; only files from python-docx, openpyxl and LibreOffice.
 - Microsoft 365 and mail were tested only against stand-ins; never against a real tenant or mailbox.
 - The comparison of versions had no screen test for refreshing after a save (mended 4 December): the

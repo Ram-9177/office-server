@@ -17,6 +17,15 @@ import * as mcp from './20261204110000_mcp';
 import * as aiCache from './20261204120000_ai_cache';
 import * as oldFiles from './20261204130000_old_files';
 import * as searchSpeed from './20261204140000_search_speed';
+import * as peopleInTheApp from './20261205090000_people_in_the_app';
+import * as setupInTheApp from './20261205120000_setup_in_the_app';
+import * as fileHistoryAndTexts from './20261205140000_file_history_and_texts';
+import * as letterheadsAndShares from './20261205160000_letterheads_and_shares';
+import * as flowAndEditNotes from './20261205180000_flow_and_edit_notes';
+import * as readingAndMailLog from './20261205220000_reading_and_mail_log';
+import * as mailAccounts from './20261206090000_mail_accounts';
+import * as viewsAndVoice from './20261206120000_views_and_voice';
+import * as security from './20261206150000_security';
 
 export interface OfficeMigration {
   /** The file's name without `.ts`: a date, a time, then what it does. Knex records it and runs in this order. */
@@ -53,6 +62,15 @@ export const MIGRATIONS: readonly OfficeMigration[] = [
   { name: '20261204120000_ai_cache', ...aiCache },
   { name: '20261204130000_old_files', ...oldFiles },
   { name: '20261204140000_search_speed', ...searchSpeed },
+  { name: '20261205090000_people_in_the_app', ...peopleInTheApp },
+  { name: '20261205120000_setup_in_the_app', ...setupInTheApp },
+  { name: '20261205140000_file_history_and_texts', ...fileHistoryAndTexts },
+  { name: '20261205160000_letterheads_and_shares', ...letterheadsAndShares },
+  { name: '20261205180000_flow_and_edit_notes', ...flowAndEditNotes },
+  { name: '20261205220000_reading_and_mail_log', ...readingAndMailLog },
+  { name: '20261206090000_mail_accounts', ...mailAccounts },
+  { name: '20261206120000_views_and_voice', ...viewsAndVoice },
+  { name: '20261206150000_security', ...security },
 ];
 
 /** How Knex is given the list above. */

@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { Knex } from 'knex';
 import type { ZodType } from 'zod';
 import type { Grant, Place } from '../access';
@@ -49,7 +50,89 @@ export function defineSettings<D extends Record<string, SettingDefinition>>(
 }
 
 /** Office's own settings. Step 1.2 registers the thirteen of BRD section 8; each later step adds its own. */
-export const OFFICE_SETTINGS = defineSettings({});
+export const OFFICE_SETTINGS = defineSettings({
+  'edit.visit_hours': {
+    label:
+      'Hours after "Open in Word" that a save in Word still belongs to that person (default 8)',
+    value: z.number().int().min(1).max(24),
+  },
+  'ai.confidential': {
+    label: 'May the AI read papers of the Confidential room (default no)',
+    value: z.boolean(),
+  },
+  'ai.web_with_paper': {
+    label:
+      'May the paper’s words go to the AI company with a web or deep research question (default no: only the question goes)',
+    value: z.boolean(),
+  },
+  'ai.web_searches': {
+    label: 'How many web searches the AI may make for one quick research question (default 5)',
+    value: z.number().int().min(1).max(20),
+  },
+  'ai.deep_searches': {
+    label: 'How many web searches the AI may make for one deep research question (default 20)',
+    value: z.number().int().min(1).max(100),
+  },
+  'mail.most_mb': {
+    label: 'The largest file, in MB, that is sent by mail through Power Automate (default 20)',
+    value: z.number().int().min(1).max(100),
+  },
+  'share.reasons': {
+    label:
+      'The reasons a person picks from when a paper is downloaded, printed or shared (Batch 19)',
+    value: z
+      .array(z.string().trim().min(2).max(60))
+      .min(1)
+      .max(20)
+      .refine((list) => new Set(list.map((each) => each.toLowerCase())).size === list.length, {
+        message: 'Each reason once.',
+      }),
+  },
+  'ai.most_level': {
+    label:
+      'The highest AI level people may pick: 1 Low, 2 Medium, 3 Top, 4 Topmost (default 3, Top)',
+    value: z.number().int().min(1).max(4),
+  },
+  'ai.daily_per_person': {
+    label: 'How many times one person may use the AI in a day (default 150)',
+    value: z.number().int().min(1).max(10_000),
+  },
+  'ai.monthly_office': {
+    label: 'How many times the whole office may use the AI in a month (default 4,000)',
+    value: z.number().int().min(1).max(1_000_000),
+  },
+  'voice.most_minutes': {
+    label: 'The longest voice note, in minutes (default 5)',
+    value: z.number().int().min(1).max(15),
+  },
+});
+
+/** The reasons offered when nobody has set the list. */
+export const DEFAULT_REASONS = [
+  'To the bank',
+  'For signature',
+  'For the Chairman',
+  'To a government office',
+  'To a vendor or contractor',
+  'For a meeting',
+  'For our records',
+  'Other',
+] as const;
+
+/** The value each Office setting takes when nobody has set it. */
+export const SETTING_DEFAULTS = {
+  'edit.visit_hours': 8,
+  'ai.confidential': false,
+  'mail.most_mb': 20,
+  'ai.web_with_paper': false,
+  'ai.web_searches': 5,
+  'ai.deep_searches': 20,
+  'share.reasons': [...DEFAULT_REASONS],
+  'voice.most_minutes': 5,
+  'ai.most_level': 3,
+  'ai.daily_per_person': 150,
+  'ai.monthly_office': 4000,
+} as const;
 
 const values = (tx: Knex.Transaction) => tx.withSchema('office').table('setting_values');
 

@@ -1,9 +1,11 @@
 import { z } from 'zod';
+import { checkedReason, reasonInput } from '../services/reasons';
 import { Refusal } from '../http/errors';
 import { input, paged } from '../http/input';
 import { route, type RouteDefinition } from '../http/route';
 import { extractPrintCode, newPrintCode } from '../paper/code';
 import { buildPrintablePdf } from '../paper/pdf';
+import { cleanFile, cleanPdf, pdfOfFile } from '../text/clean';
 import { readQrFromBytes } from '../paper/qr';
 import { arrivals, inboxPlace } from '../services/arrivals';
 import { enterBusiness, findBusiness } from '../services/businesses';
@@ -57,13 +59,14 @@ export const PRINT_ROUTES: RouteDefinition[] = [
     kind: 'act',
     input: {
       params: z.object({ id: input.id() }),
-      body: z
-        .strictObject({
-          refNo: optionalText(80, 'the reference number'),
-        })
-        .default({ refNo: null }),
+      body: z.strictObject({
+        refNo: optionalText(80, 'the reference number'),
+        // Why it is printed (Batch 19): a reason from the office's list and a note.
+        reason: reasonInput,
+      }),
     },
     async work({ tx, user, now, params, body, access, record, vault }) {
+      const reason = await checkedReason(tx, user.campusId, now, body.reason);
       const { revision, paper, business, matter, place } = await lockRevision(
         tx,
         params.id,
@@ -77,15 +80,19 @@ export const PRINT_ROUTES: RouteDefinition[] = [
         );
       }
 
-      const sourceBytes = await vault.read(revision.vault_item_id);
-      const bodyText = READERS.includes(paper.ext.toLowerCase())
-        ? extractText(sourceBytes, paper.ext).text
-        : undefined;
+      // The print is the real paper as it leaves the office (Batch 17): cleaned, then turned into a PDF
+      // as Word would print it. Only where this machine cannot make a PDF is it the paper's words alone.
+      const sourceBytes = await cleanFile(await vault.read(revision.vault_item_id), paper.ext);
+      const asPdf = await pdfOfFile(sourceBytes, paper.ext);
+      const bodyText =
+        asPdf === null && READERS.includes(paper.ext.toLowerCase())
+          ? extractText(sourceBytes, paper.ext).text
+          : undefined;
       const code = newPrintCode();
       const refNo = body.refNo ?? paper.ref_no;
       const built = await buildPrintablePdf({
-        sourceBytes,
-        ext: paper.ext,
+        sourceBytes: asPdf === null ? sourceBytes : await cleanPdf(asPdf),
+        ext: asPdf === null ? paper.ext : 'pdf',
         title: paper.title,
         party: paper.party,
         refNo,
@@ -133,6 +140,7 @@ export const PRINT_ROUTES: RouteDefinition[] = [
             revisionId: revision.id,
             pageCount: built.pageCount,
             fileName,
+            reason,
           },
         },
       });

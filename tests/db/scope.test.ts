@@ -20,6 +20,8 @@ describe('who sets the scope', () => {
 
   it('a scope is opened only by the wrapper of a request, the sign-in, the seeds, and the dev-only bench', () => {
     expect(sourceFilesWith(/\b(setScope|inScope)\s*\(/)).toEqual([
+      // The vault reads its own office's Microsoft connection, in that office's scope only (Batch 16).
+      'connections/store.ts',
       'db/scope.ts',
       'db/seeds/businesses.ts',
       'db/seeds/people-and-structure.ts',
@@ -31,6 +33,8 @@ describe('who sets the scope', () => {
       'setup/office.ts',
       // The sign-in has no pass yet: it opens the one office this server serves, named in its settings.
       'signin/routes.ts',
+      // The heartbeat has no pass: it opens the one office this server serves, once a minute (Batch 17).
+      'tick.ts',
     ]);
   });
 
@@ -60,7 +64,10 @@ describe('who touches the roles, the history and the settings', () => {
     expect(names('user_roles')).toEqual([
       'access/grants.ts',
       'db/seeds/roles.ts',
+      // The admin's People screen reads a person's roles, and gives or ends them (5 December).
+      'routes/people.ts',
       'routes/roles.ts',
+      'services/people.ts',
       // The setup of a real office gives its first admin the admin role, once.
       'setup/office.ts',
     ]);
@@ -72,7 +79,8 @@ describe('who touches the roles, the history and the settings', () => {
       sourceFilesWith(/table\('history'\)|office\.history\b(?!\.)/).filter(
         (file) => !file.startsWith('db/migrations/'),
       ),
-    ).toEqual(['routes/history.ts', 'services/history.ts']);
+      // A paper's own history (Batch 17) reads the lines of that one paper, for who may open it.
+    ).toEqual(['routes/file-history.ts', 'routes/history.ts', 'services/history.ts']);
     expect(sourceFilesWith(/table\('history'\)\s*\.insert/)).toEqual(['services/history.ts']);
   });
 

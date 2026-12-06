@@ -125,10 +125,10 @@ export async function buildPrintablePdf(
 
   let doc: PDFDocument;
   if (kind === 'pdf') {
-    doc = await PDFDocument.load(input.sourceBytes);
+    doc = await PDFDocument.load(input.sourceBytes, { updateMetadata: false });
     if (doc.getPageCount() === 0) doc.addPage([A4_WIDTH, A4_HEIGHT]);
   } else {
-    doc = await PDFDocument.create();
+    doc = await PDFDocument.create({ updateMetadata: false });
     const fontRegular = await doc.embedFont(StandardFonts.Helvetica);
     const fontBold = await doc.embedFont(StandardFonts.HelveticaBold);
 

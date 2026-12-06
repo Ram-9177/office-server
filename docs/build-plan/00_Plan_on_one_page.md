@@ -76,6 +76,7 @@ Roles: `staff` (S), `records_owner` (R), `admin` (A), `chairman` (C). Two trusts
 | `office.submission.record` | Record where a final went | S R | 4 |
 | `office.search.use` | Search the papers and the registers open to you | S R C | 5 |
 | `office.login.manage` | Give a login, reset it, unlock it or switch it off | A | 6 |
+| `office.person.manage` | Add a person, change their details, or mark them as left (until the office joins UOS) | A | 15 |
 | `office.print.make` | Print a stamped copy with a code for signature | S R | 7 |
 | `office.scan.attach` | Attach a signed or received scan onto the stamped copy it belongs to | S R | 7 |
 | `office.setting.view` / `.change` | See and change the office's settings | A (R sees) | with the first setting |

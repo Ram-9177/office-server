@@ -99,6 +99,25 @@ describe('where things live', () => {
         'ai_connections',
         'ai_calls',
         'ai_cache',
+        // Set up and connect from the app (Batch 16).
+        'instance',
+        'connections',
+        // The words and summary of each version (Batch 17).
+        'version_texts',
+        // The office's letterheads (Batch 17).
+        'letterheads',
+        // The note a person leaves when they finish editing (Batch 17).
+        'edit_notes',
+        // Every mail sent or tried for a paper (Batch 17).
+        'mail_sends',
+        // More Microsoft accounts under the office's umbrella, for mail (Batch 18).
+        'mail_accounts',
+        // What each person last read, and voice notes (Batch 19).
+        'paper_views',
+        'voice_clips',
+        'voice_notes',
+        // Each time a person used the AI, for the budget (Batch 21).
+        'ai_uses',
       ].sort(),
     );
   });

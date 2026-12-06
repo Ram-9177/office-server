@@ -18,6 +18,7 @@ const production = {
   AUTH_PUBLIC_KEY_PATH: '/run/secrets/uos-public.pem',
   MODULE_ID: 'office-prod-7',
   VAULT: 'microsoft',
+  SETTINGS_KEY: Buffer.alloc(32, 3).toString('base64'),
 };
 
 function messageOf(act: () => unknown): string {
@@ -371,6 +372,42 @@ describe('config: where the files live', () => {
   });
 });
 
+describe('set up from the app (Batch 16)', () => {
+  it('runs in production with no Microsoft, no AI and no office in the file', () => {
+    const config = loadConfig({
+      ...production,
+      SIGNIN_PRIVATE_KEY_PATH: '/srv/office/keys/signin.pem',
+    });
+    expect(config.microsoft).toBeUndefined();
+    expect(config.ai.provider).toBe('standin');
+    expect(config.signIn).toEqual({
+      privateKeyPath: '/srv/office/keys/signin.pem',
+      passMinutes: 480,
+    });
+  });
+
+  it('needs its own sealing key in production, of 32 bytes; never prints it', () => {
+    expect(messageOf(() => loadConfig({ ...production, SETTINGS_KEY: '' }))).toContain(
+      'SETTINGS_KEY is missing.',
+    );
+    const short = messageOf(() =>
+      loadConfig({ ...production, SETTINGS_KEY: Buffer.alloc(16, 1).toString('base64') }),
+    );
+    expect(short).toContain('SETTINGS_KEY must be 32 bytes in base64');
+    expect(short).not.toContain(Buffer.alloc(16, 1).toString('base64'));
+  });
+
+  it('takes a setup token of 32 letters or more, and hides it', () => {
+    const token = 'a'.repeat(48);
+    const config = loadConfig({ ...production, SETUP_TOKEN: token });
+    expect(config.setupToken?.reveal()).toBe(token);
+    expect(JSON.stringify(config)).not.toContain(token);
+    expect(messageOf(() => loadConfig({ ...production, SETUP_TOKEN: 'short' }))).toContain(
+      'SETUP_TOKEN must be at least 32 letters long',
+    );
+  });
+});
+
 describe("the office's own sign-in", () => {
   const on = {
     SIGNIN_PRIVATE_KEY_PATH: '/srv/office/keys/signin.pem',
@@ -400,7 +437,16 @@ describe("the office's own sign-in", () => {
     );
     expect(
       messageOf(() => loadConfig({ ...laptop, ...on, OFFICE_CAMPUS_ID: 'head-office' })),
-    ).toContain('OFFICE_CAMPUS_ID must be the id of the office, as a UUID, when sign-in is on.');
+    ).toContain('OFFICE_CAMPUS_ID must be the id of the office, as a UUID.');
+    expect(
+      messageOf(() =>
+        loadConfig({
+          ...laptop,
+          SIGNIN_PRIVATE_KEY_PATH: on.SIGNIN_PRIVATE_KEY_PATH,
+          OFFICE_ORG_ID: on.OFFICE_ORG_ID,
+        }),
+      ),
+    ).toContain('Set OFFICE_ORG_ID and OFFICE_CAMPUS_ID together, or neither.');
     expect(messageOf(() => loadConfig({ ...laptop, ...on, SIGNIN_PASS_MINUTES: '2' }))).toContain(
       'SIGNIN_PASS_MINUTES must be a whole number of minutes from 5 to 1440.',
     );

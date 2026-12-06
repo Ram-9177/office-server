@@ -8,7 +8,7 @@ import { setScope } from '../../src/db/scope';
 import { generateQrPng, readQrFromBytes } from '../../src/paper/qr';
 import { makeDocx } from '../../src/text/extract';
 import { adminOfTestDb, appOfTestDb } from '../db/support';
-import { column, headOfficeVault, no, office } from '../support/office';
+import { column, headOfficeVault, no, office, REASON } from '../support/office';
 import { clockAt, NOW } from '../support/passes';
 
 let admin: Knex;
@@ -148,7 +148,7 @@ afterAll(async () => {
 
 describe('printing any stamped copy with a code (law 7)', () => {
   it('prints Rev 1 and Rev 2 with a QR code holding only an opaque id and a clean PDF filename', async () => {
-    const res1 = await as(PERSON.babu).post(`/revisions/${rev1Id}/print`, {});
+    const res1 = await as(PERSON.babu).post(`/revisions/${rev1Id}/print`, { reason: REASON });
     expect(res1.status).toBe(201);
     const p1 = res1.body as PrintInfo;
     expect(p1.revisionId).toBe(rev1Id);
@@ -170,6 +170,7 @@ describe('printing any stamped copy with a code (law 7)', () => {
 
     // Rev 2 can also be printed with an outward reference number override.
     const res2 = await as(PERSON.babu).post(`/revisions/${rev2Id}/print`, {
+      reason: REASON,
       refNo: 'OUT/2026-27/0200',
     });
     expect(res2.status).toBe(201);
@@ -186,17 +187,24 @@ describe('printing any stamped copy with a code (law 7)', () => {
     });
     expect(w.status).toBe(200);
 
-    expect(no(await as(PERSON.babu).post(`/revisions/${rev.id}/print`, {})).slice(0, 2)).toEqual([
-      409,
-      'WITHDRAWN',
-    ]);
+    expect(
+      no(await as(PERSON.babu).post(`/revisions/${rev.id}/print`, { reason: REASON })).slice(0, 2),
+    ).toEqual([409, 'WITHDRAWN']);
   });
 
   it('only staff and records owner may print; admin and chairman cannot; limited Business is hidden', async () => {
-    expect(no(await as(PERSON.msFarah).post(`/revisions/${rev2Id}/print`, {}))[0]).toBe(403);
-    expect(no(await as(PERSON.drIyer).post(`/revisions/${rev2Id}/print`, {}))[0]).toBe(403);
-    expect(no(await as(PERSON.babu).post(`/revisions/${limitedRevId}/print`, {}))[0]).toBe(404);
-    expect(no(await as(PERSON.ravi).post(`/revisions/${rev2Id}/print`, {}))[0]).toBe(404);
+    expect(
+      no(await as(PERSON.msFarah).post(`/revisions/${rev2Id}/print`, { reason: REASON }))[0],
+    ).toBe(403);
+    expect(
+      no(await as(PERSON.drIyer).post(`/revisions/${rev2Id}/print`, { reason: REASON }))[0],
+    ).toBe(403);
+    expect(
+      no(await as(PERSON.babu).post(`/revisions/${limitedRevId}/print`, { reason: REASON }))[0],
+    ).toBe(404);
+    expect(
+      no(await as(PERSON.ravi).post(`/revisions/${rev2Id}/print`, { reason: REASON }))[0],
+    ).toBe(404);
   });
 
   it('lists prints per revision with paging', async () => {
@@ -210,8 +218,9 @@ describe('printing any stamped copy with a code (law 7)', () => {
 
 describe('QR code lookup and scanning back through the Inbox', () => {
   it('looks up a print code, flags when a newer final exists, and hides limited Businesses', async () => {
-    const printedOld = (await as(PERSON.babu).post(`/revisions/${rev1Id}/print`, {}))
-      .body as PrintInfo;
+    const printedOld = (
+      await as(PERSON.babu).post(`/revisions/${rev1Id}/print`, { reason: REASON })
+    ).body as PrintInfo;
 
     const lookup = await as(PERSON.drIyer).get(
       `/prints/lookup?code=${encodeURIComponent(printedOld.code)}`,
@@ -224,8 +233,9 @@ describe('QR code lookup and scanning back through the Inbox', () => {
       newerFinalExists: true,
     });
 
-    const limitedPrint = (await as(PERSON.kiran).post(`/revisions/${limitedRevId}/print`, {}))
-      .body as PrintInfo;
+    const limitedPrint = (
+      await as(PERSON.kiran).post(`/revisions/${limitedRevId}/print`, { reason: REASON })
+    ).body as PrintInfo;
     expect(
       no(
         await as(PERSON.babu).get(`/prints/lookup?code=${encodeURIComponent(limitedPrint.code)}`),
@@ -239,7 +249,7 @@ describe('QR code lookup and scanning back through the Inbox', () => {
   });
 
   it('detects the QR code when a scanned PDF or PNG lands in the Inbox and files it onto its stamped copy', async () => {
-    const printed = (await as(PERSON.babu).post(`/revisions/${rev2Id}/print`, {}))
+    const printed = (await as(PERSON.babu).post(`/revisions/${rev2Id}/print`, { reason: REASON }))
       .body as PrintInfo;
 
     // 1. Download the printed PDF (which carries the QR code on every page), modify it slightly
@@ -303,7 +313,7 @@ describe('QR code lookup and scanning back through the Inbox', () => {
   });
 
   it('also detects the QR code when a PNG scan is dropped via lookInInbox (sync) or attached with a typed code', async () => {
-    const printed = (await as(PERSON.babu).post(`/revisions/${rev1Id}/print`, {}))
+    const printed = (await as(PERSON.babu).post(`/revisions/${rev1Id}/print`, { reason: REASON }))
       .body as PrintInfo;
     const qrPng = await generateQrPng(printed.code);
 
@@ -357,8 +367,9 @@ describe('QR code lookup and scanning back through the Inbox', () => {
       no(await as(PERSON.drIyer).post(`/inbox/${plain.id}/attach-scan`, { handChanges: false }))[0],
     ).toBe(403);
 
-    const limitedPrint = (await as(PERSON.kiran).post(`/revisions/${limitedRevId}/print`, {}))
-      .body as PrintInfo;
+    const limitedPrint = (
+      await as(PERSON.kiran).post(`/revisions/${limitedRevId}/print`, { reason: REASON })
+    ).body as PrintInfo;
     expect(
       no(
         await as(PERSON.babu).post(`/inbox/${plain.id}/attach-scan`, {
@@ -381,8 +392,9 @@ describe('QR code lookup and scanning back through the Inbox', () => {
       PERSON.babu,
     );
     const confRev = await stampPaper(confWorkingId, 'revision', 'Ready for seal', PERSON.babu);
-    const confPrint = (await as(PERSON.babu).post(`/revisions/${confRev.id}/print`, {}))
-      .body as PrintInfo;
+    const confPrint = (
+      await as(PERSON.babu).post(`/revisions/${confRev.id}/print`, { reason: REASON })
+    ).body as PrintInfo;
     const confArrival = (
       await as(PERSON.babu).drop('secret-signed.png', await generateQrPng(confPrint.code))
     ).body as { id: string };
@@ -425,8 +437,9 @@ describe('QR code lookup and scanning back through the Inbox', () => {
       PERSON.babu,
     );
     const closedRev = await stampPaper(closedDoc, 'revision', 'Ready', PERSON.babu);
-    const closedPrint = (await as(PERSON.babu).post(`/revisions/${closedRev.id}/print`, {}))
-      .body as PrintInfo;
+    const closedPrint = (
+      await as(PERSON.babu).post(`/revisions/${closedRev.id}/print`, { reason: REASON })
+    ).body as PrintInfo;
     expect(
       (
         await as(PERSON.anand).post(`/matters/${MATTER.trustGeneral.id}/close`, {

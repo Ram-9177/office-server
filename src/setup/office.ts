@@ -44,6 +44,8 @@ export interface SetUp {
   people: { id: string; name: string }[];
   /** The first admin's login and the password to start with, shown once. */
   firstLogin?: { login: string; password: string };
+  /** The assignment that made the first admin an admin: the role an act of the setup is done as. */
+  adminAssignmentId: string;
 }
 
 /** Writes the office and its people. Ids missing from the file are made, and written back by the caller. */
@@ -86,9 +88,10 @@ export async function setUpOffice(
   const hasRole = await t('user_roles')
     .where({ user_id: admin.id, role: 'admin' })
     .first<{ id: string } | undefined>('id');
+  const adminAssignmentId = hasRole?.id ?? randomUUID();
   if (hasRole === undefined) {
     await t('user_roles').insert({
-      id: randomUUID(),
+      id: adminAssignmentId,
       org_id: orgId,
       campus_id: campusId,
       user_id: admin.id,
@@ -120,5 +123,6 @@ export async function setUpOffice(
     campusId,
     people: people.map((each) => ({ id: each.id, name: each.name })),
     ...(firstLogin === undefined ? {} : { firstLogin }),
+    adminAssignmentId,
   };
 }

@@ -1,4 +1,5 @@
 import type { Knex } from 'knex';
+import { attributeWordSave } from './attribution';
 import { Refusal } from '../http/errors';
 import { safeName, type Vault } from '../vault';
 import type { BusinessRow } from './businesses';
@@ -129,6 +130,7 @@ export async function catchUp(
     );
   }
   if (inVault.fingerprint !== paper.fingerprint) {
+    const { savedBy, ...as } = await attributeWordSave(tx, paper, inVault);
     await addVersion(
       tx,
       paper,
@@ -138,7 +140,9 @@ export async function catchUp(
         size: inVault.size,
         savedAt: inVault.savedAt,
       },
+      savedBy,
       null,
+      as,
     );
     const [updated] = await documents(tx)
       .where('id', paper.id)
@@ -317,6 +321,19 @@ export async function lookInWorking(
       continue;
     }
     if (change.file.fingerprint === paper.fingerprint) continue;
+    // The same save seen twice (two heartbeats, or a look and a heartbeat) is kept once.
+    const known = await versions(tx)
+      .where({ document_id: paper.id, fingerprint: change.file.fingerprint })
+      .first<{ id: string } | undefined>('id');
+    if (known !== undefined) {
+      await documents(tx).where('id', paper.id).update({
+        fingerprint: change.file.fingerprint,
+        size: change.file.size,
+        updated_at: tx.fn.now(),
+      });
+      continue;
+    }
+    const { savedBy, ...as } = await attributeWordSave(tx, paper, change.file);
     await addVersion(
       tx,
       paper,
@@ -326,7 +343,9 @@ export async function lookInWorking(
         size: change.file.size,
         savedAt: change.file.savedAt,
       },
+      savedBy,
       null,
+      as,
     );
     await documents(tx).where('id', paper.id).update({
       fingerprint: change.file.fingerprint,

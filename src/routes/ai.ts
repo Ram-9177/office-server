@@ -1,16 +1,28 @@
+import type { Knex } from 'knex';
+import { connectionOf, outboundFetch, secretOf } from '../connections/store';
+import { Secret } from '../secret';
 import { z } from 'zod';
+import { mailReaderOf } from '../services/mail-reach';
 import {
   aiCache,
   aiClientFromSettings,
+  DEFAULT_MODEL,
   standinAiClient,
   type AiClient,
   type AskCitation,
   type SuggestedTags,
+  aiResearcher,
+  aiCompleter,
+  type AiModel,
 } from '../ai';
+import type { AiSettings } from '../config';
 import { Refusal } from '../http/errors';
+import { spendAi, type AiSpender } from '../services/ai-budget';
+import { LEVEL_WORDS, LEVELS, levelOf, levelRank, type Level } from '../ai/levels';
+import { OFFICE_SETTINGS, readSetting, SETTING_DEFAULTS } from '../services/settings';
 import { input } from '../http/input';
 import { route, type RouteDefinition } from '../http/route';
-import { mailMessages, type MailMessageRow } from '../mail';
+import { mailMessages, visibleMail, type MailMessageRow } from '../mail';
 import { inboxPlace } from '../services/arrivals';
 import {
   businesses,
@@ -33,18 +45,187 @@ import { waitingArrival } from '../mcp/mcp-helpers';
 import { diffParagraphs, readWordTrackedChanges } from '../text/diff';
 import { extractText } from '../text/extract';
 
-function runtimeAiClient(): AiClient {
-  const provider = process.env.AI_PROVIDER?.trim();
-  const key = process.env.AI_API_KEY?.trim();
-  if (provider === 'openai' || provider === 'gemini') {
-    return aiClientFromSettings({
-      provider,
-      model: process.env.AI_MODEL?.trim() || 'gpt-4o-mini',
-      ...(key === undefined || key === '' ? {} : { apiKey: { reveal: () => key } as never }),
-      ...(process.env.AI_BASE_URL?.trim() ? { baseUrl: process.env.AI_BASE_URL.trim() } : {}),
-    });
+/**
+ * The AI the office uses now. The server's file wins when it names a provider (laptops, tests); otherwise
+ * the office's own connection, while an admin has it switched on in Admin → Connections (Batch 16).
+ * Off, or a key this server cannot open: the offline helper, as before.
+ */
+/** The AI as connected now, and whether a real one is on (off: the stand-in, which invents nothing). */
+export async function runtimeAi(
+  tx: Knex.Transaction,
+  campusId: string,
+  model?: string,
+  who?: AiSpender,
+): Promise<{ client: AiClient; on: boolean }> {
+  const env = process.env.AI_PROVIDER?.trim();
+  if (env === 'openai' || env === 'gemini' || env === 'claude') {
+    return { client: await runtimeAiClient(tx, campusId, model, who), on: true };
   }
-  return standinAiClient();
+  const row = await connectionOf(tx, campusId, 'ai');
+  const on = row?.enabled === true && secretOf(row) !== undefined;
+  return { client: await runtimeAiClient(tx, campusId, model, who), on };
+}
+
+/**
+ * The models a person may pick for a piece of work (Batch 17): quick, careful and most careful, of the
+ * provider the office connected, and the connection's own model. A model not on the list is never used.
+ */
+export const MODELS: Record<'claude' | 'openai' | 'gemini', AiModel[]> = {
+  // Used until the admin's test reads the live list from the company (Batch 18).
+  claude: [
+    { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5', web: true },
+    { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5', web: true },
+    { id: 'claude-opus-5-5', label: 'Claude Opus 5.5', web: true },
+    { id: 'claude-fable-5-2', label: 'Claude Fable 5.2', web: true },
+  ],
+  openai: [
+    { id: 'gpt-5.5', label: 'GPT-5.5', web: true },
+    { id: 'gpt-6.2-astra', label: 'GPT-6.2', web: true },
+  ],
+  gemini: [{ id: 'gemini-3.8-flash', label: 'Gemini Flash', web: true }],
+};
+
+/** A model as people pick it: its level, what the level is for, and how much it costs, in ₹ signs. */
+export type LevelledModel = AiModel & {
+  level: Level;
+  levelName: string;
+  says: string;
+  cost: string;
+};
+
+/** The provider and model the office uses now, and the models a person may pick; nothing when the AI is off. */
+export async function aiChoices(
+  tx: Knex.Transaction,
+  campusId: string,
+  at: Date = new Date(),
+): Promise<{
+  provider: 'claude' | 'openai' | 'gemini';
+  usual: string;
+  models: LevelledModel[];
+  mostLevel: Level;
+} | null> {
+  const env = process.env.AI_PROVIDER?.trim();
+  let provider: 'claude' | 'openai' | 'gemini';
+  let usual: string;
+  let live: AiModel[] | undefined;
+  if (env === 'openai' || env === 'gemini' || env === 'claude') {
+    provider = env;
+    usual = process.env.AI_MODEL?.trim() || DEFAULT_MODEL[env];
+  } else {
+    const row = await connectionOf(tx, campusId, 'ai');
+    const chosen = row?.settings.provider;
+    if (row?.enabled !== true || secretOf(row) === undefined || chosen === undefined) return null;
+    provider = chosen;
+    usual = row.settings.model ?? DEFAULT_MODEL[chosen];
+    live = row.settings.models;
+  }
+  const found = [...(live !== undefined && live.length > 0 ? live : MODELS[provider])];
+  if (!found.some((m) => m.id === usual))
+    found.unshift({ id: usual, label: `The office's usual (${usual})`, web: true });
+  // Batch 20: each model at its level; none above the highest level the admin allows; cheapest first.
+  const most =
+    (await readSetting(tx, OFFICE_SETTINGS, 'ai.most_level', { campusId, businessId: null }, at)) ??
+    SETTING_DEFAULTS['ai.most_level'];
+  const mostLevel = LEVELS.at(most - 1) ?? 'top';
+  const models = found
+    .map((m) => {
+      const level = levelOf(provider, m.id);
+      const words = LEVEL_WORDS[level];
+      return { ...m, level, levelName: words.name, says: words.says, cost: words.cost };
+    })
+    .filter((m) => levelRank(m.level) <= most)
+    .sort((a, b) => levelRank(a.level) - levelRank(b.level));
+  if (models.length === 0) return null;
+  // With no level picked, the cheapest: the office's usual when it is one of the cheapest, else the first.
+  const lowest = models[0]?.level;
+  const cheapest =
+    models.find((m) => m.id === usual && m.level === lowest)?.id ?? models[0]?.id ?? usual;
+  return { provider, usual: cheapest, models, mostLevel };
+}
+
+/**
+ * The settings the AI is called with for one piece of work: the office's company and key, and the model
+ * the person picked, which must be one of the office's list (the live list from the company, once the
+ * admin has tested the key). Nothing when the AI is off.
+ */
+export async function runtimeAiSettings(
+  tx: Knex.Transaction,
+  campusId: string,
+  model?: string,
+  /** Batch 21: the person this use is counted against; none for the app's own work. */
+  who?: AiSpender,
+): Promise<AiSettings | null> {
+  const choices = await aiChoices(tx, campusId);
+  if (choices === null) return null;
+  if (model !== undefined && !choices.models.some((m) => m.id === model)) {
+    throw new Refusal(400, 'UNKNOWN_MODEL', 'Pick a model from the list.');
+  }
+  const picked = model ?? choices.usual;
+  const env = process.env.AI_PROVIDER?.trim();
+  if (env === 'openai' || env === 'gemini' || env === 'claude') {
+    const key = process.env.AI_API_KEY?.trim();
+    if (who !== undefined) await spendAi(tx, who, picked);
+    return {
+      provider: env,
+      model: picked,
+      ...(key === undefined || key === '' ? {} : { apiKey: new Secret(key) }),
+      ...(process.env.AI_BASE_URL?.trim() ? { baseUrl: process.env.AI_BASE_URL.trim() } : {}),
+    };
+  }
+  const row = await connectionOf(tx, campusId, 'ai');
+  const secret = secretOf(row);
+  if (secret === undefined) return null;
+  if (who !== undefined) await spendAi(tx, who, picked);
+  return { provider: choices.provider, model: picked, apiKey: new Secret(secret) };
+}
+
+export async function runtimeAiClient(
+  tx: Knex.Transaction,
+  campusId: string,
+  model?: string,
+  who?: AiSpender,
+): Promise<AiClient> {
+  const settings = await runtimeAiSettings(tx, campusId, model, who);
+  if (settings === null) return standinAiClient();
+  // Keys from the environment call the company directly; keys pasted in the app go through the office's door.
+  return process.env.AI_PROVIDER?.trim()
+    ? aiClientFromSettings(settings)
+    : aiClientFromSettings(settings, outboundFetch);
+}
+
+/** One plain question to the office's AI with the picked model (Batch 19); null when the AI is off. */
+export async function runtimeCompleter(
+  tx: Knex.Transaction,
+  campusId: string,
+  model?: string,
+  who?: AiSpender,
+) {
+  const settings = await runtimeAiSettings(tx, campusId, model, who);
+  if (settings === null) return null;
+  return {
+    settings,
+    complete: process.env.AI_PROVIDER?.trim()
+      ? aiCompleter(settings)
+      : aiCompleter(settings, outboundFetch),
+  };
+}
+
+/** The research call with the office's AI and the picked model; null when the AI is off. */
+export async function runtimeResearcher(
+  tx: Knex.Transaction,
+  campusId: string,
+  model?: string,
+  who?: AiSpender,
+) {
+  const settings = await runtimeAiSettings(tx, campusId, model, who);
+  if (settings === null) return null;
+  return {
+    model: settings.model,
+    web: (await aiChoices(tx, campusId))?.models.find((m) => m.id === settings.model)?.web ?? true,
+    research: process.env.AI_PROVIDER?.trim()
+      ? aiResearcher(settings)
+      : aiResearcher(settings, outboundFetch),
+  };
 }
 
 /**
@@ -62,7 +243,7 @@ export const AI_ROUTES: RouteDefinition[] = [
         arrivalId: input.id('Pick a file from the Inbox.'),
       }),
     },
-    async work({ tx, user, body, access, vault, record, unchanged }) {
+    async work({ tx, now, user, body, access, vault, record, unchanged }) {
       const reach = access.reachIn(user.campusId);
       const { place, whole } = inboxPlace(access, user.campusId);
       access.requireAt(place);
@@ -94,7 +275,9 @@ export const AI_ROUTES: RouteDefinition[] = [
         )
         .select<{ id: string; business_id: string; title: string }[]>('id', 'business_id', 'title');
 
-      const suggested = await runtimeAiClient().suggestTags({
+      const suggested = await (
+        await runtimeAiClient(tx, user.campusId, undefined, { ...user, at: now, what: 'tags' })
+      ).suggestTags({
         fileName: arrival.name,
         text,
         businesses: bizRows,
@@ -140,7 +323,7 @@ export const AI_ROUTES: RouteDefinition[] = [
           .pipe(z.string().min(3).max(400)),
       }),
     },
-    async work({ tx, user, body, access, unchanged }) {
+    async work({ tx, now, user, body, access, unchanged }) {
       const reach = access.reachIn(user.campusId);
       const likeTerms = body.question
         .toLowerCase()
@@ -194,15 +377,10 @@ export const AI_ROUTES: RouteDefinition[] = [
       }));
 
       if (access.may('office.mail.view', officeAsAWhole(user.campusId))) {
-        const seesChairman = access.may('office.mail.chairman', officeAsAWhole(user.campusId));
-        const mails = await mailMessages(tx)
-          .where('campus_id', user.campusId)
-          .whereNull('hidden_at')
-          .andWhere((vis) => {
-            void vis.where('visibility', 'office');
-            if (seesChairman) void vis.orWhere('visibility', 'chairman');
-            void vis.orWhereRaw('owner_ids @> ?::jsonb', [JSON.stringify([user.userId])]);
-          })
+        const mails = await visibleMail(
+          mailMessages(tx).where('campus_id', user.campusId).whereNull('hidden_at'),
+          await mailReaderOf(tx, user, access),
+        )
           .andWhere((any) => {
             for (const term of terms) {
               const pat = `%${term}%`;
@@ -253,7 +431,9 @@ export const AI_ROUTES: RouteDefinition[] = [
         }
       }
 
-      const answer = await runtimeAiClient().askOffice({ question: body.question, hits });
+      const answer = await (
+        await runtimeAiClient(tx, user.campusId, undefined, { ...user, at: now, what: 'ask' })
+      ).askOffice({ question: body.question, hits });
       unchanged();
       return { status: 200, body: answer };
     },
@@ -269,7 +449,7 @@ export const AI_ROUTES: RouteDefinition[] = [
         documentId: input.id('Pick a paper.'),
       }),
     },
-    async work({ tx, user, body, access, vault, unchanged }) {
+    async work({ tx, now, user, body, access, vault, unchanged }) {
       const doc = await findDocument(tx, body.documentId);
       const { business } = await findMatter(tx, doc.matter_id);
       enterBusiness(access, business);
@@ -303,7 +483,13 @@ export const AI_ROUTES: RouteDefinition[] = [
       const tracked = doc.ext === 'docx' ? readWordTrackedChanges(bytesNew) : null;
       const authors = tracked?.authors.map((a) => a.author) ?? [];
 
-      const draft = await runtimeAiClient().summariseChanges({
+      const draft = await (
+        await runtimeAiClient(tx, user.campusId, undefined, {
+          ...user,
+          at: now,
+          what: 'change-note',
+        })
+      ).summariseChanges({
         title: doc.title,
         diffLines,
         authors,

@@ -129,6 +129,7 @@ const staffWork = [
   'office.revision.withdraw',
   'office.copy.make',
   'office.print.make',
+  'office.paper.share',
   'office.scan.attach',
   'office.register.view',
   'office.register.add',
@@ -192,7 +193,13 @@ export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
     'office.ai.manage': 'Allow or block external AI apps and switch off connections',
     'office.research.check': 'Mark AI-saved Library research notes as checked',
     'office.login.manage': 'Give a login, reset it, unlock it or switch it off',
+    'office.person.manage': 'Add a person, change their details, or mark them as left',
+    'office.connection.manage':
+      'Connect Microsoft 365 and AI: paste their keys, test them, switch them on or off',
     'office.legacy.manage': 'Bring old files in, and merge papers that are exact twins',
+    'office.letterhead.manage': 'Add the office letterheads, and retire one that is no longer used',
+    'office.paper.share': 'Share the app’s link to a paper by mail, WhatsApp or its QR code',
+    'office.setting.manage': 'Change the office’s settings: the limits and choices its rules use',
   },
   roles: {
     staff: { label: 'Office staff', permissions: staffWork },
@@ -209,6 +216,7 @@ export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
         'office.revision.withdrawany',
         'office.register.strike',
         'office.legacy.manage',
+        'office.letterhead.manage',
       ],
     },
     // The admin runs the system and does not read the papers: no document permission is ever added here.
@@ -224,6 +232,10 @@ export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
         'office.ai.view',
         'office.ai.manage',
         'office.login.manage',
+        'office.person.manage',
+        'office.connection.manage',
+        'office.letterhead.manage',
+        'office.setting.manage',
       ],
     },
     // The Chairman has nothing to click. His role lets him look, everywhere.
@@ -242,6 +254,7 @@ export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
         'office.mail.view',
         'office.mail.hide',
         'office.mail.chairman',
+        'office.paper.share',
         'office.ai.view',
         'office.ai.connect',
       ],

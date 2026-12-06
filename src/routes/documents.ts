@@ -94,11 +94,14 @@ export const DOCUMENT_ROUTES: RouteDefinition[] = [
       const matter = await matters(tx).where('id', paper.matter_id).first<MatterRow>();
       const saved = await versions(tx)
         .leftJoin('shadow_users', 'shadow_users.id', 'versions.saved_by')
+        // Batch 17: each version's short summary, made by the heartbeat when the AI is on.
+        .leftJoin('version_texts', 'version_texts.version_id', 'versions.id')
         .where('versions.document_id', paper.id)
         .orderBy('versions.n', 'desc')
-        .select<(VersionRow & { saved_by_name: string | null })[]>(
+        .select<(VersionRow & { saved_by_name: string | null; summary: string | null })[]>(
           'versions.*',
           'shadow_users.display_name as saved_by_name',
+          'version_texts.summary',
         );
 
       const stamped = await revisions(tx)

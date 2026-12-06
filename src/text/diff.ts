@@ -278,3 +278,26 @@ export function makeDocxWithChanges(
     'word/document.xml': `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}</w:body></w:document>`,
   });
 }
+
+/**
+ * How a Word paper reads three ways (Batch 17): inside the office (every suggestion shown as if
+ * accepted), as it goes out (suggestions nobody accepted left out), and how many suggestions are open.
+ * Another kind of file reads the same both ways, with none open.
+ */
+export function readingsOf(
+  bytes: Buffer,
+  ext: string,
+): { inside: string[]; outside: string[]; open: number } {
+  if (ext.toLowerCase() === 'docx') {
+    const tracked = readWordTrackedChanges(bytes);
+    if (tracked.supported) {
+      return {
+        inside: tracked.paragraphs.map((p) => p.acceptedText).filter((line) => line !== ''),
+        outside: tracked.paragraphs.map((p) => p.originalText).filter((line) => line !== ''),
+        open: tracked.totalChanges,
+      };
+    }
+  }
+  const words = paragraphsOf(bytes, ext);
+  return { inside: words, outside: words, open: 0 };
+}

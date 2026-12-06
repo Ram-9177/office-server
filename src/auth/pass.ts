@@ -21,6 +21,8 @@ export interface PassUser {
   campusScope: CampusScope;
   /** The campuses a PARTIAL pass names. Empty for the other two scopes. */
   allowedCampuses: string[];
+  /** When the pass was made, in seconds (`iat`): a pass made before the person signed out is refused. */
+  issuedAt?: number;
 }
 
 /**
@@ -113,6 +115,7 @@ export function checkPass(pass: string, settings: PassSettings, now: Date): Chec
       campusId: claims.campus_id,
       campusScope: claims.campus_scope,
       allowedCampuses: allowed,
+      issuedAt: claims.iat,
     },
   };
 }

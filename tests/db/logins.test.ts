@@ -140,7 +140,7 @@ describe('office_app, the login the API uses, cannot change the shape of the dat
   });
 });
 
-describe('the copies of people and structure are read-only for office code', () => {
+describe("the copies of structure are read-only; people are the admin's while the office stands alone", () => {
   it.each(COPIES)('office_app can read %s, inside the scope of a pass', async (table) => {
     const found = await inScope(app, scopeOf(PERSON.anand), (trx) =>
       rows<{ n: number }>(trx, `select count(*)::int as n from office.${table}`),
@@ -149,7 +149,12 @@ describe('the copies of people and structure are read-only for office code', () 
     expect(found[0]?.n).toBeGreaterThan(0);
   });
 
-  it.each(COPIES)('office_app cannot add, change or remove a row in %s', async (table) => {
+  // People are the admin's (5 December); the office itself is made once by the first-visit setup (Batch 16).
+  const READ_ONLY = COPIES.filter(
+    (table) => table !== 'shadow_users' && table !== 'shadow_campuses',
+  );
+
+  it.each(READ_ONLY)('office_app cannot add, change or remove a row in %s', async (table) => {
     expect(
       await refusal(() => app.raw(`insert into office.${table} (id) values (gen_random_uuid())`)),
     ).toMatch(/permission denied for table/);
@@ -161,14 +166,65 @@ describe('the copies of people and structure are read-only for office code', () 
     );
   });
 
-  it('the rights say so too: SELECT, and nothing else', async () => {
+  // While the office runs on its own, the admin adds people and keeps their details (5 December).
+  // Nobody removes a person, and no other column of the copy can be changed.
+  it('office_app may add a person and change name, email, department and leaving; never remove one', async () => {
+    expect(await refusal(() => app.raw('delete from office.shadow_users'))).toMatch(
+      /permission denied for table/,
+    );
+    expect(await refusal(() => app.raw('update office.shadow_users set campus_id = id'))).toMatch(
+      /permission denied for table/,
+    );
+    expect(await refusal(() => app.raw('update office.shadow_users set org_id = id'))).toMatch(
+      /permission denied for table/,
+    );
+  });
+
+  // The first-visit setup makes the office and names it (Batch 16). Nobody removes an office, or moves it
+  // to another organisation.
+  it('office_app may add an office and change its name; never remove one or move it', async () => {
+    expect(await refusal(() => app.raw('delete from office.shadow_campuses'))).toMatch(
+      /permission denied for table/,
+    );
+    expect(await refusal(() => app.raw('update office.shadow_campuses set org_id = id'))).toMatch(
+      /permission denied for table/,
+    );
+  });
+
+  it('the rights say so too: SELECT on the copies, INSERT and named UPDATE on people and offices only', async () => {
     const rights = await rows<{ table_name: string; privilege_type: string }>(
       admin,
       `select table_name, privilege_type from information_schema.role_table_grants
         where table_schema = 'office' and grantee = 'office_app' and table_name like 'shadow\\_%'
         order by 1, 2`,
     );
+    const columnsOf = (table: string) =>
+      rows<{ column_name: string }>(
+        admin,
+        `select column_name from information_schema.column_privileges
+          where table_schema = 'office' and grantee = 'office_app' and table_name = ?
+            and privilege_type = 'UPDATE' order by 1`,
+        [table],
+      );
+    const columns = await columnsOf('shadow_users');
 
-    expect(rights).toEqual(COPIES.map((table_name) => ({ table_name, privilege_type: 'SELECT' })));
+    expect(rights).toEqual([
+      { table_name: 'shadow_campuses', privilege_type: 'INSERT' },
+      { table_name: 'shadow_campuses', privilege_type: 'SELECT' },
+      ...READ_ONLY.map((table_name) => ({ table_name, privilege_type: 'SELECT' })),
+      { table_name: 'shadow_users', privilege_type: 'INSERT' },
+      { table_name: 'shadow_users', privilege_type: 'SELECT' },
+    ]);
+    expect(columns.map((row) => row.column_name)).toEqual([
+      'department_id',
+      'display_name',
+      'email',
+      'left_at',
+      'updated_at',
+    ]);
+    expect((await columnsOf('shadow_campuses')).map((row) => row.column_name)).toEqual([
+      'name',
+      'updated_at',
+    ]);
   });
 });

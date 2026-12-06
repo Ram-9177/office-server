@@ -20,6 +20,11 @@ export interface MailboxRow {
   delta_cursor: string | null;
   active: boolean;
   last_synced_at: Date | null;
+  /** Batch 18: the Microsoft account it lives in (null = the primary one), its Business, its folders' read marks, its last error. */
+  account_id: string | null;
+  business_id: string | null;
+  cursors: Record<string, string>;
+  last_error: string | null;
 }
 
 export interface MailAttachment {
@@ -49,6 +54,8 @@ export interface MailMessageRow {
   hidden_by: string | null;
   hidden_at: Date | null;
   filed_document_id: string | null;
+  /** The Business whose mail it is (Batch 18); null = the office's. */
+  business_id: string | null;
 }
 
 export interface MailNoticeRow {
@@ -148,6 +155,9 @@ export function showMailbox(row: MailboxRow & { owner_name?: string | null }) {
     active: row.active,
     owner: { id: row.owner_user_id, name: row.owner_name ?? null },
     lastSyncedAt: row.last_synced_at?.toISOString() ?? null,
+    accountId: row.account_id ?? null,
+    businessId: row.business_id ?? null,
+    lastError: row.last_error ?? null,
   };
 }
 
@@ -251,6 +261,7 @@ export async function ingestMailboxMessages(
         .insert({
           org_id: mailbox.org_id,
           campus_id: mailbox.campus_id,
+          business_id: mailbox.business_id ?? null,
           internet_message_id: msg.internetMessageId,
           subject: msg.subject.trim() || '(No subject)',
           sender: msg.sender.trim(),
@@ -357,4 +368,43 @@ export async function ingestMailboxMessages(
     .update({ last_synced_at: at, updated_at: tx.fn.now() });
 
   return { imported, deduplicated, outwardAdded, draftNotices };
+}
+
+/**
+ * Who may read a mail (one rule for every list and every single mail, Batch 18): office mail, the
+ * Chairman's mail for those trusted with it, a person's own mailbox's mail; and a mail of a Business
+ * only for people whose roles reach that Business (the Chairman reaches every one). A mailbox's own
+ * owner always reads its mail.
+ */
+export interface MailReader {
+  userId: string;
+  seesChairman: boolean;
+  /** Whether the person reads the office's own mail (a role for the whole office). */
+  office: boolean;
+  /** The Businesses this person reaches. */
+  businessIds: readonly string[];
+}
+
+export function visibleMail<Q extends Knex.QueryBuilder>(query: Q, who: MailReader): Q {
+  const own = JSON.stringify([who.userId]);
+  void query.andWhere((vis) => {
+    void vis.where('mail_messages.visibility', 'office');
+    if (who.seesChairman) void vis.orWhere('mail_messages.visibility', 'chairman');
+    void vis.orWhereRaw('mail_messages.owner_ids @> ?::jsonb', [own]);
+  });
+  void query.andWhere((biz) => {
+    if (who.office) void biz.whereNull('mail_messages.business_id');
+    void biz
+      .orWhereIn('mail_messages.business_id', [...who.businessIds])
+      .orWhereRaw('mail_messages.owner_ids @> ?::jsonb', [own]);
+  });
+  return query;
+}
+
+export function mayReadMail(mail: MailMessageRow, who: MailReader): boolean {
+  const owner = mail.owner_ids.includes(who.userId);
+  if (owner) return true;
+  if (mail.visibility === 'owner') return false;
+  if (mail.visibility === 'chairman' && !who.seesChairman) return false;
+  return mail.business_id === null ? who.office : who.businessIds.includes(mail.business_id);
 }

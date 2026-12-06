@@ -49,6 +49,8 @@ describe('a good pass', () => {
       campusId: PERSON.anand.campusId,
       campusScope: 'SINGLE',
       allowedCampuses: [],
+      // Batch 21: when the pass was made, so a pass made before a sign-out is refused.
+      issuedAt: expect.any(Number) as number,
     });
   });
 
@@ -115,7 +117,7 @@ describe('a good pass', () => {
       .set('Authorization', `Bearer ${pass}`);
 
     expect(Object.keys(res.body as object).sort()).toEqual(
-      ['allowedCampuses', 'campusId', 'campusScope', 'orgId', 'userId'].sort(),
+      ['allowedCampuses', 'campusId', 'campusScope', 'issuedAt', 'orgId', 'userId'].sort(),
     );
   });
 });

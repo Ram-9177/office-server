@@ -14,7 +14,7 @@ let db: Knex;
 const clock = clockAt();
 const signIn = {
   privateKey: platform.privateKey,
-  office: { orgId: ORG.a, campusId: CAMPUS.aMain.id },
+  office: () => Promise.resolve({ orgId: ORG.a, campusId: CAMPUS.aMain.id }),
   passMinutes: 480,
 };
 type Person = Parameters<ReturnType<typeof office>['as']>[0];

@@ -26,11 +26,24 @@ import { codeMatches, hashPassword, NOBODY, passwordMatches, passwordProblem } f
  * login resting after five wrong tries), the answer is the same, so a stranger learns nothing.
  * A temporary password never gives a pass: it must be changed in the same step.
  */
+export interface Office {
+  orgId: string;
+  campusId: string;
+}
+
+const NOT_SET_UP = {
+  error: 'This office is not set up yet. Open the setup link the server was given.',
+  code: 'NOT_SET_UP',
+};
+
 export interface SignInParts {
   /** The private half of the key pair whose public half the server checks passes with. */
   privateKey: KeyObject;
-  /** The one office this server serves. */
-  office: { orgId: string; campusId: string };
+  /**
+   * The one office this server serves: from the server's file, or from the setup in the app.
+   * Undefined until the office is set up; the sign-in then says so.
+   */
+  office: () => Promise<Office | undefined>;
   /** How long a pass lasts: a working day. */
   passMinutes: number;
 }
@@ -63,7 +76,11 @@ export function signInRouter(
   parts: SignInParts & { db: Knex; moduleId: string; clock: Clock },
 ): Router {
   const router = Router();
-  const scope = { ...parts.office, campusScope: 'SINGLE' as const, allowedCampuses: [] };
+  const scopeOf = (office: Office) => ({
+    ...office,
+    campusScope: 'SINGLE' as const,
+    allowedCampuses: [],
+  });
 
   /**
    * Checks the name, the password and the code, inside one transaction that is always committed:
@@ -71,11 +88,12 @@ export function signInRouter(
    */
   async function check(
     tx: Knex.Transaction,
+    office: Office,
     given: z.infer<typeof sent>,
     at: Date,
   ): Promise<{ row: LoginRow; step: number | null } | Answer> {
     const row = await logins(tx)
-      .where({ campus_id: parts.office.campusId, login: plainLogin(given.login) })
+      .where({ campus_id: office.campusId, login: plainLogin(given.login) })
       .forUpdate()
       .first<LoginRow | undefined>();
     // The password is always checked, so that every "no" takes as long as every other.
@@ -95,7 +113,7 @@ export function signInRouter(
               : { failed, updated_at: tx.fn.now() },
           );
       }
-      await logSignIn(tx, parts.office, row?.id ?? null, at, false, reason);
+      await logSignIn(tx, office, row?.id ?? null, at, false, reason);
       return { status: 401, body: WRONG };
     };
 
@@ -103,7 +121,7 @@ export function signInRouter(
     if (locked(row, at)) return no('locked', false);
     if (!right) return no('wrong_password', true);
     if (row.off_at !== null) {
-      await logSignIn(tx, parts.office, row.id, at, false, 'off');
+      await logSignIn(tx, office, row.id, at, false, 'off');
       return {
         status: 403,
         body: { error: 'This login is switched off. Ask the admin.', code: 'LOGIN_OFF' },
@@ -112,7 +130,7 @@ export function signInRouter(
     let step: number | null = null;
     if (row.totp_secret !== null) {
       if (given.code === undefined || given.code.trim() === '') {
-        await logSignIn(tx, parts.office, row.id, at, false, 'code_needed');
+        await logSignIn(tx, office, row.id, at, false, 'code_needed');
         return {
           status: 401,
           body: {
@@ -129,7 +147,13 @@ export function signInRouter(
     return { row, step };
   }
 
-  async function signedIn(tx: Knex.Transaction, row: LoginRow, step: number | null, at: Date) {
+  async function signedIn(
+    tx: Knex.Transaction,
+    office: Office,
+    row: LoginRow,
+    step: number | null,
+    at: Date,
+  ) {
     await logins(tx)
       .where('id', row.id)
       .update({
@@ -139,10 +163,10 @@ export function signInRouter(
         ...(step === null ? {} : { totp_last_step: step }),
         updated_at: tx.fn.now(),
       });
-    await logSignIn(tx, parts.office, row.id, at, true, 'signed_in');
+    await logSignIn(tx, office, row.id, at, true, 'signed_in');
     const pass = mintPass(
       parts.privateKey,
-      { userId: row.user_id, ...parts.office, campusScope: 'SINGLE' },
+      { userId: row.user_id, ...office, campusScope: 'SINGLE' },
       { moduleId: parts.moduleId, now: at, minutes: parts.passMinutes },
     );
     return {
@@ -154,21 +178,28 @@ export function signInRouter(
   router.post('/', express.json({ limit: '10kb' }), (req, res, next) => {
     const given = parseInput(sent, req.body);
     const at = parts.clock.now();
-    inScope(parts.db, scope, async (tx): Promise<Answer> => {
-      const checked = await check(tx, given, at);
-      if ('status' in checked) return checked;
-      if (checked.row.must_change) {
-        await logSignIn(tx, parts.office, checked.row.id, at, false, 'must_change');
-        return {
-          status: 409,
-          body: {
-            error: 'This password was given to you to start with. Choose your own password now.',
-            code: 'PASSWORD_MUST_CHANGE',
-          },
-        };
-      }
-      return signedIn(tx, checked.row, checked.step, at);
-    })
+    parts
+      .office()
+      .then((office) =>
+        office === undefined
+          ? { status: 503, body: NOT_SET_UP }
+          : inScope(parts.db, scopeOf(office), async (tx): Promise<Answer> => {
+              const checked = await check(tx, office, given, at);
+              if ('status' in checked) return checked;
+              if (checked.row.must_change) {
+                await logSignIn(tx, office, checked.row.id, at, false, 'must_change');
+                return {
+                  status: 409,
+                  body: {
+                    error:
+                      'This password was given to you to start with. Choose your own password now.',
+                    code: 'PASSWORD_MUST_CHANGE',
+                  },
+                };
+              }
+              return signedIn(tx, office, checked.row, checked.step, at);
+            }),
+      )
       .then((answer) => say(res, answer))
       .catch(next);
   });
@@ -176,28 +207,34 @@ export function signInRouter(
   router.post('/first', express.json({ limit: '10kb' }), (req, res, next) => {
     const given = parseInput(sentFirst, req.body);
     const at = parts.clock.now();
-    inScope(parts.db, scope, async (tx): Promise<Answer> => {
-      const checked = await check(tx, given, at);
-      if ('status' in checked) return checked;
-      const problem =
-        passwordProblem(given.newPassword, checked.row.login) ??
-        (given.newPassword === given.password
-          ? 'Choose a password that is not the one you were given.'
-          : undefined);
-      if (problem !== undefined) {
-        return { status: 400, body: { error: problem, code: 'WEAK_PASSWORD' } };
-      }
-      await logins(tx)
-        .where('id', checked.row.id)
-        .update({
-          password_hash: await hashPassword(given.newPassword),
-          must_change: false,
-          password_set_at: at,
-          updated_at: tx.fn.now(),
-        });
-      await logSignIn(tx, parts.office, checked.row.id, at, true, 'password_changed');
-      return signedIn(tx, checked.row, checked.step, at);
-    })
+    parts
+      .office()
+      .then((office) =>
+        office === undefined
+          ? { status: 503, body: NOT_SET_UP }
+          : inScope(parts.db, scopeOf(office), async (tx): Promise<Answer> => {
+              const checked = await check(tx, office, given, at);
+              if ('status' in checked) return checked;
+              const problem =
+                passwordProblem(given.newPassword, checked.row.login) ??
+                (given.newPassword === given.password
+                  ? 'Choose a password that is not the one you were given.'
+                  : undefined);
+              if (problem !== undefined) {
+                return { status: 400, body: { error: problem, code: 'WEAK_PASSWORD' } };
+              }
+              await logins(tx)
+                .where('id', checked.row.id)
+                .update({
+                  password_hash: await hashPassword(given.newPassword),
+                  must_change: false,
+                  password_set_at: at,
+                  updated_at: tx.fn.now(),
+                });
+              await logSignIn(tx, office, checked.row.id, at, true, 'password_changed');
+              return signedIn(tx, office, checked.row, checked.step, at);
+            }),
+      )
       .then((answer) => say(res, answer))
       .catch(next);
   });
