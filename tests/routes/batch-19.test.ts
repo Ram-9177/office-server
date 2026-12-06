@@ -494,6 +494,26 @@ describe('voice notes in any language', () => {
     expect(form.get('language')).toBeNull();
   });
 
+  it('says before anyone records whether voice is on, and the longest note', async () => {
+    const off = (await as(PERSON.babu).get('/voice/settings')).body as { on: boolean; why: string };
+    expect(off).toMatchObject({ on: false, mostMinutes: 5 });
+    expect(off.why).toMatch(/connects Gemini or OpenAI/);
+    useCompany('gemini', () => ({}));
+    const on = (await as(PERSON.babu).get('/voice/settings')).body as {
+      on: boolean;
+      languages: { code: string; name: string }[];
+    };
+    expect(on).toMatchObject({ on: true, provider: 'gemini', why: null });
+    expect(on.languages.map((l) => l.code)).toEqual(
+      expect.arrayContaining(['auto', 'te', 'hi', 'en']),
+    );
+    vi.unstubAllEnvs();
+    useCompany('claude', claudeSays('{}'));
+    expect(((await as(PERSON.babu).get('/voice/settings')).body as { why: string }).why).toMatch(
+      /Claude cannot listen/,
+    );
+  });
+
   it('with Claude connected, voice is off, and says why', async () => {
     useCompany('claude', claudeSays('{}'));
     expect(

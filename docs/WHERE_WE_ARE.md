@@ -12,6 +12,13 @@ Read this at the start of every sitting. **Keep it true:** change it at the end 
   office's umbrella, personal Gmail by forwarding only, and the AI beside a paper (ask about it, look in
   the office, the web or deep research, with the model picked; change the whole paper as asked). Server
   869 tests, web app 452, all green (Node 22 in the cloud). See `security-notes/batch-18.md`.
+- **Batch 19 (6 Dec)** on `feat/batch-19-compare-print-voice`, cut from `feat/batch-18-mail-accounts`:
+  a reason and a note whenever a paper is downloaded, printed, mailed or shared; "changed since you last
+  looked" and since any version; side by side with any version or another paper, a paragraph brought in,
+  the AI asked about the two; printing on a letterhead (or one added there and then), fitted and aligned
+  by the AI or the rules, seen before it prints; voice notes, dictation and questions by voice in the
+  language spoken (Gemini or OpenAI; off with Claude). Server 897 tests, web app 489. See
+  `security-notes/batch-19.md`.
 - **Batch 13** reads scans by OCR, PDFs, and old .doc/.xls/.ppt files with the server's own programs;
   brings old files in from Legacy; merges exact twins. It also made the outside AI door read-only again
   (it could file, tag and write register lines).

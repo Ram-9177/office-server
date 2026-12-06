@@ -181,6 +181,41 @@ async function listNotes(
 
 export const VOICE_ROUTES: RouteDefinition[] = [
   route({
+    method: 'get',
+    path: '/voice/settings',
+    permission: 'office.document.view',
+    kind: 'read',
+    async work({ tx, user, now, access }) {
+      access.reachIn(user.campusId);
+      const choices = await aiChoices(tx, user.campusId);
+      const mostMinutes =
+        (await readSetting(
+          tx,
+          OFFICE_SETTINGS,
+          'voice.most_minutes',
+          { campusId: user.campusId, businessId: null },
+          now,
+        )) ?? SETTING_DEFAULTS['voice.most_minutes'];
+      const on = choices !== null && choices.provider !== 'claude';
+      return {
+        status: 200,
+        body: {
+          on,
+          provider: choices?.provider ?? null,
+          // Said on the screen before anyone records, so nobody speaks for nothing.
+          why: on
+            ? null
+            : choices === null
+              ? 'Voice needs the AI. An admin connects Gemini or OpenAI in Connections.'
+              : 'Voice needs the office’s AI to be Gemini or OpenAI: Claude cannot listen to sound.',
+          mostMinutes,
+          languages: Object.entries(VOICE_LANGUAGES).map(([code, name]) => ({ code, name })),
+        },
+      };
+    },
+  }),
+
+  route({
     method: 'post',
     path: '/voice/hear',
     permission: 'office.document.view',
