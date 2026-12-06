@@ -1,0 +1,5 @@
+# Before every push: the push guard first, then the type check and the tests.
+# A push that would change main, development or a release branch is refused.
+sh scripts/push-guard.sh "$@"
+npm run typecheck
+npm test

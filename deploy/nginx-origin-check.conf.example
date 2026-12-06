@@ -1,0 +1,8 @@
+# Batch 21, behind CloudFront: copy to /etc/nginx/snippets/office-origin-check.conf (root only, mode
+# 600), put the same long random value in CloudFront's origin header X-Origin-Verify, and add
+# `include snippets/office-origin-check.conf;` to the site's `listen 443` block only (never port 80,
+# which certbot uses to renew). A caller that comes round CloudFront, straight to the server, is refused.
+# The value is a secret: it lives on the server and in CloudFront only, never in Git.
+if ($http_x_origin_verify != "REPLACE-WITH-THE-LONG-RANDOM-VALUE") {
+    return 403;
+}

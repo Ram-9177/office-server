@@ -1,0 +1,23 @@
+# The practice database for a laptop: PostgreSQL 16, as Nihal's build guide says.
+# Start it with "npm run db:up" and stop it with "npm run db:down". Do not start it by hand:
+# db:up first writes .env with a password for this machine, and this file has no password of its own.
+services:
+  db:
+    image: postgres:16
+    environment:
+      # The password of PostgreSQL's own first login. db:up uses it once, to make the two office logins.
+      POSTGRES_PASSWORD: ${DB_SUPERUSER_PASSWORD:?Run "npm run db:up". It writes .env with this password.}
+    ports:
+      # Only this machine can reach the database, never the network around it.
+      - '127.0.0.1:${DB_PORT:-5432}:5432'
+    volumes:
+      - office-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready --username postgres']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  # The data stays when the database stops. "npm run db:down -- --wipe" throws it away.
+  office-db:

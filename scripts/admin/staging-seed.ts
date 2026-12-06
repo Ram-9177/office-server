@@ -1,0 +1,93 @@
+import { connectAsAdmin } from '../../src/db/knex';
+import { loadDbAdminSettings } from '../../src/config';
+import { setScope } from '../../src/db/scope';
+import { SEEDED_ROLES } from '../../src/db/seeds/roles';
+import { CAMPUS, PERSON } from '../../src/db/seeds/people-and-structure';
+import { resetDatabase } from '../../src/db/setup';
+import { hashPassword, temporaryPassword } from '../../src/signin/secrets';
+import { fillYear } from '../load/year-data';
+import { loadEnv, run } from '../db/lib/run';
+
+/**
+ * `npm run staging:seed -- --wipe-staging` (Batch 17, Sri, 5 Dec: "in staging, load the full seed data
+ * first").
+ *
+ * Empties the STAGING database and fills it with the whole made-up office: its people, Businesses,
+ * Matters and roles, a login for every made-up person who holds a role, and a year of made-up papers
+ * and register lines. It runs only where the server's .env says `OFFICE_STAGE=staging` (written by
+ * `deploy/first-install.sh staging`, never for live), and only with `--wipe-staging`.
+ *
+ * Each login gets a one-time password, printed here once and stored nowhere; it must be changed at the
+ * first sign-in. What staging had (its connections, its own office) is gone: paste the connections
+ * again. The made-up papers have no file in OneDrive: they are found and listed, not opened.
+ */
+async function main(): Promise<void> {
+  loadEnv();
+  if (process.env.OFFICE_STAGE !== 'staging') {
+    throw new Error(
+      'This empties a database. It runs only on staging, whose .env says OFFICE_STAGE=staging.',
+    );
+  }
+  if (!process.argv.includes('--wipe-staging')) {
+    throw new Error('Say it plainly: npm run staging:seed -- --wipe-staging');
+  }
+  const db = connectAsAdmin(loadDbAdminSettings(process.env));
+  const papers = Number(process.argv[process.argv.indexOf('--papers') + 1]) || 20_000;
+  try {
+    await resetDatabase(db);
+    const printed: string[] = [];
+    await db.transaction(async (trx) => {
+      await setScope(trx, {
+        orgId: CAMPUS.aMain.orgId,
+        campusId: CAMPUS.aMain.id,
+        campusScope: 'SINGLE',
+        allowedCampuses: [],
+      });
+      await trx
+        .withSchema('office')
+        .table('instance')
+        .insert({
+          id: 1,
+          org_id: CAMPUS.aMain.orgId,
+          campus_id: CAMPUS.aMain.id,
+          office_name: 'Made-up Head Office (staging)',
+        })
+        .onConflict('id')
+        .ignore();
+      const people = Object.entries(PERSON).filter(
+        ([, p]) =>
+          p.campusId === CAMPUS.aMain.id && SEEDED_ROLES.some((role) => role.user_id === p.id),
+      );
+      const at = new Date();
+      for (const [key, person] of people) {
+        const password = temporaryPassword();
+        await trx
+          .withSchema('office')
+          .table('logins')
+          .insert({
+            org_id: person.orgId,
+            campus_id: person.campusId,
+            user_id: person.id,
+            login: key.toLowerCase(),
+            password_hash: await hashPassword(password),
+            must_change: true,
+            password_set_at: at,
+            created_by: person.id,
+          })
+          .onConflict(['campus_id', 'login'])
+          .ignore();
+        printed.push(`  ${key.toLowerCase().padEnd(10)} ${password}`);
+      }
+      await fillYear(trx, papers);
+    });
+    console.log(
+      `Staging holds the whole made-up office and a year of papers (${papers}).\n` +
+        'Logins (each password works once; it must be changed at first sign-in; shown only now):\n' +
+        printed.join('\n'),
+    );
+  } finally {
+    await db.destroy();
+  }
+}
+
+run(main);
