@@ -13,7 +13,7 @@ CloudFront talks to the server over HTTPS. Give the server its own name, for exa
 `origin.office.smru.edu.in` (an A record to the server's address), and add it to certbot:
 
 ```
-sudo certbot --nginx -d origin.office.smru.edu.in
+sudo certbot --nginx -d office.smru.edu.in -d origin.office.smru.edu.in --expand
 ```
 
 Add `origin.office.smru.edu.in` to the `server_name` line of `/etc/nginx/sites-available/office`.
@@ -65,8 +65,8 @@ sudo nano /etc/nginx/snippets/office-origin-check.conf    # put the secret from 
 sudo chmod 600 /etc/nginx/snippets/office-origin-check.conf
 ```
 
-In `/etc/nginx/sites-available/office`, remove the `#` before
-`include snippets/office-origin-check.conf;`, then `sudo nginx -t && sudo systemctl reload nginx`.
+In `/etc/nginx/sites-available/office`, add `include snippets/office-origin-check.conf;` under
+`listen 443 ssl;` (the block certbot made; never the port 80 block), then `sudo nginx -t && sudo systemctl reload nginx`.
 
 In the EC2 security group, change the HTTPS (443) rule's source from `0.0.0.0/0` to the managed
 prefix list **com.amazonaws.global.cloudfront.origin-facing**. Leave port 80 open to all: nginx only
