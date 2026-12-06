@@ -166,6 +166,21 @@ describe('PATCH /people/:id, leave and return: the admin keeps people up to date
     expect((await as(PERSON.anand).patch(`/people/${made.id}`, { name: 'No' })).status).toBe(403);
   });
 
+  it('the history of a change names only what changed', async () => {
+    const made = (await farah().post('/people', { name: 'Lakshmi' })).body as Made;
+    expect(
+      (await farah().patch(`/people/${made.id}`, { email: 'lakshmi.k@office.in' })).status,
+    ).toBe(200);
+    const history = (await farah().get(`/history?recordId=${made.id}`)).body as {
+      rows: { change: { before?: Record<string, unknown>; after?: Record<string, unknown> } }[];
+    };
+    const changed = history.rows.find((row) => row.change.before !== undefined);
+    expect(changed?.change).toEqual({
+      before: { email: null },
+      after: { email: 'lakshmi.k@office.in' },
+    });
+  });
+
   it('marking someone as left ends every role and switches off the login; they cannot enter', async () => {
     const made = (
       await farah().post('/people', {
