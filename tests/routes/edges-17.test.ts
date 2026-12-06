@@ -107,6 +107,18 @@ describe('E2: a suggestion nobody accepted never goes out', () => {
     expect(text).not.toContain('2,40,000');
   });
 
+  it('a paper is not marked Final while it holds suggestions nobody accepted (the Final would go out without them)', async () => {
+    const res = no(
+      await as(PERSON.anand).post(`/documents/${paperId}/stamp`, {
+        size: 'revision',
+        changeNote: 'Rent revised',
+      }),
+    );
+    expect(res.slice(0, 2)).toEqual([409, 'SUGGESTIONS_OPEN']);
+    expect(res[2]).toContain('2 suggestions');
+    later();
+  });
+
   it('“Accept them” is the person’s own choice; after it the suggestions go out', async () => {
     expect(
       no(await as(PERSON.babu).post(`/documents/${paperId}/accept-changes`, { seen: 5 })).slice(

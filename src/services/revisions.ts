@@ -1,6 +1,7 @@
 import type { Knex } from 'knex';
 import { attributeWordSave } from './attribution';
 import { Refusal } from '../http/errors';
+import { readingsOf } from '../text/diff';
 import { safeName, type Vault } from '../vault';
 import type { BusinessRow } from './businesses';
 import {
@@ -187,6 +188,18 @@ export async function stamp(
     );
   }
   const { paper, newest } = await catchUp(tx, vault, locked);
+  // A suggestion nobody accepted never goes out (Batch 17, E2). A Final that still holds one would go
+  // out without it, while the office reads it with it: the person accepts first (walk of 6 Dec).
+  if (paper.ext.toLowerCase() === 'docx') {
+    const open = readingsOf(await vault.read(paper.vault_item_id), 'docx').open;
+    if (open > 0) {
+      throw new Refusal(
+        409,
+        'SUGGESTIONS_OPEN',
+        `This paper still holds ${open} suggestion${open === 1 ? '' : 's'} nobody accepted, and a Final goes out without ${open === 1 ? 'it' : 'them'}. Accept ${open === 1 ? 'it' : 'them'} beside the paper (or take ${open === 1 ? 'it' : 'them'} out in Word), then mark it Final.`,
+      );
+    }
+  }
   const before = await revisionsOf(tx, paper.id);
   const current = currentOf(before);
   const last = before[0];

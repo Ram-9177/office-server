@@ -254,4 +254,27 @@ describe('the words that changed inside one paragraph', () => {
       { text: '2,40,000', change: 'added' },
     ]);
   });
+
+  it('after a Final, what the Final already holds reads plain: only later changes are marked, the tags stay', async () => {
+    const open = (
+      (await as(PERSON.anand).get(`/documents/${letter}/preview`)).body as {
+        openChanges: number;
+      }
+    ).openChanges;
+    if (open > 0) {
+      later(1);
+      expect(
+        (await as(PERSON.anand).post(`/documents/${letter}/accept-changes`, { seen: open })).status,
+      ).toBe(201);
+    }
+    later(1);
+    const stamped = await as(PERSON.anand).post(`/documents/${letter}/stamp`, {
+      size: 'revision',
+      changeNote: 'Rent revised',
+    });
+    expect(stamped.status).toBe(201);
+    const seen = await preview(letter);
+    expect(seen.paragraphs.filter((p) => p.status !== 'same')).toEqual([]);
+    expect(seen.paragraphs.some((p) => p.by.version > 1 && p.by.name !== null)).toBe(true);
+  });
 });
