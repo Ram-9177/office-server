@@ -509,6 +509,12 @@ async function main(): Promise<void> {
   const kiranFamily = [...roleOf.entries()].find(([k]) => k.startsWith('kiran:'));
   if (kiranFamily !== undefined) roleOf.set('kiran:', kiranFamily[1]);
 
+  // `npm run staging:more` (7 Dec): only the part that fills the rest, on a staging already filled.
+  if (process.argv.includes('--rest-only')) {
+    console.log(await fillTheRest(call, config, {}));
+    return;
+  }
+
   // The Matters the story needs, made by the records owner (or the Business's General Matter).
   const matters: Record<string, string> = {
     uni: MATTER.uniGeneral.id,
@@ -970,35 +976,53 @@ async function fillTheRest(
     await call('msFarah', 'PATCH', `/people/${person.id}`, { email: `${local}@example.org` });
   }
 
-  await call(
-    'anand',
-    'POST',
-    `/letterheads?name=${encodeURIComponent('Chairman’s Office')}&file=office.docx`,
-    undefined,
-    undefined,
-    letterhead('MADE-UP CHAIRMAN’S OFFICE, GUNTUR', 'Made-up office road, Guntur 522001'),
-  );
-  await call(
-    'anand',
-    'POST',
-    `/letterheads?name=${encodeURIComponent('Sunrise Educational Trust')}&file=trust.docx`,
-    undefined,
-    undefined,
-    letterhead('MADE-UP SUNRISE EDUCATIONAL TRUST', 'Regd. office: made-up street, Tenali'),
-  );
+  const heads = await call<{ rows: { name: string }[] }>('anand', 'GET', '/letterheads');
+  if (heads.rows.length === 0) {
+    await call(
+      'anand',
+      'POST',
+      `/letterheads?name=${encodeURIComponent('Chairman’s Office')}&file=office.docx`,
+      undefined,
+      undefined,
+      letterhead('MADE-UP CHAIRMAN’S OFFICE, GUNTUR', 'Made-up office road, Guntur 522001'),
+    );
+    await call(
+      'anand',
+      'POST',
+      `/letterheads?name=${encodeURIComponent('Sunrise Educational Trust')}&file=trust.docx`,
+      undefined,
+      undefined,
+      letterhead('MADE-UP SUNRISE EDUCATIONAL TRUST', 'Regd. office: made-up street, Tenali'),
+    );
+  }
 
-  const app = await call<{ id: string }>('msFarah', 'POST', '/ai/apps', {
-    clientKey: 'claude-desktop',
-    name: 'Claude Desktop',
-  });
+  // Each part looks first, so running it again adds nothing twice.
+  const apps = await call<{ apps?: { id: string; clientKey: string }[] }>(
+    'msFarah',
+    'GET',
+    '/ai/apps',
+  );
+  const app =
+    apps.apps?.find((each) => each.clientKey === 'claude-desktop') ??
+    (await call<{ id: string }>('msFarah', 'POST', '/ai/apps', {
+      clientKey: 'claude-desktop',
+      name: 'Claude Desktop',
+    }));
   await call('babu', 'POST', '/ai/connections', { appId: app.id });
 
-  const box = await call<{ id: string }>('babu', 'POST', '/mailboxes', {
-    address: 'office.desk@example.org',
-    provider: 'standin',
-    visibility: 'office',
-    startDate: india(-30),
-  });
+  const boxes = await call<{ rows?: { id: string; address: string }[] }>(
+    'babu',
+    'GET',
+    '/mailboxes',
+  );
+  const box =
+    boxes.rows?.find((each) => each.address === 'office.desk@example.org') ??
+    (await call<{ id: string }>('babu', 'POST', '/mailboxes', {
+      address: 'office.desk@example.org',
+      provider: 'standin',
+      visibility: 'office',
+      startDate: india(-30),
+    }));
   const db = connectAsAdmin(loadDbAdminSettings(process.env));
   let mails = 0;
   try {
@@ -1076,6 +1100,7 @@ async function fillTheRest(
       ['Old scans', 'Trust deed 1994 (typed copy).docx', ['Typed copy of the trust deed of 1994.']],
     ];
     for (const [folder, name, lines] of OLD) {
+      if ((await vault.find({ room: 'legacy', folder, name })) !== undefined) continue;
       await vault.put({ room: 'legacy', folder, name }, makeDocx(lines), new Date());
       old += 1;
     }
@@ -1098,6 +1123,12 @@ async function fillTheRest(
     },
   ];
   for (const line of family) {
+    const there = await call<{ total: number }>(
+      'kiran',
+      'GET',
+      `/register?q=${encodeURIComponent(line.ref)}`,
+    );
+    if (there.total > 0) continue;
     await call('kiran', 'POST', '/register', {
       direction: 'inward',
       businessId: BUSINESS.family.id,
@@ -1110,7 +1141,7 @@ async function fillTheRest(
     });
   }
   void matters;
-  return `Also: email addresses for every person, 2 letterheads, an AI app allowed and connected, ${mails} mails in a practice mailbox, ${old} old files waiting in Legacy, and Kiran's Family week.`;
+  return `Also, added where missing: email addresses, letterheads, the AI app, ${mails} new mails in the practice mailbox, ${old} new old files in Legacy, and Kiran's Family week.`;
 }
 
 run(main);

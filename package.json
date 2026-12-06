@@ -29,7 +29,8 @@
     "staging:seed": "ts-node scripts/admin/staging-seed.ts",
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/index.js",
-    "staging:story": "ts-node scripts/admin/staging-story.ts"
+    "staging:story": "ts-node scripts/admin/staging-story.ts",
+    "staging:more": "ts-node scripts/admin/staging-story.ts --rest-only"
   },
   "dependencies": {
     "dotenv": "^18.0.10",
