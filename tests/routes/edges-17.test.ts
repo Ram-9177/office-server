@@ -10,7 +10,7 @@ import { forgetEveryone } from '../../src/services/presence';
 import { makeDocx, extractText } from '../../src/text/extract';
 import { makeZip, readZip } from '../../src/text/zip';
 import { adminOfTestDb, appOfTestDb } from '../db/support';
-import { no, office } from '../support/office';
+import { no, office, REASON } from '../support/office';
 import { clockAt } from '../support/passes';
 
 /**
@@ -96,6 +96,7 @@ describe('E2: a suggestion nobody accepted never goes out', () => {
   it('a download carries the paper as it stood before the suggestions', async () => {
     const res = await asBytes(
       as(PERSON.babu).post(`/documents/${paperId}/download`, {
+        reason: REASON,
         letterheadId: null,
         format: 'docx',
       }),
@@ -225,6 +226,7 @@ describe('the reminder for a closing note left unwritten', () => {
 
 describe('mail: every attempt kept, one click sent once', () => {
   const mail = (key: string) => ({
+    reason: REASON,
     to: ['registrar@made-up.example'],
     receiver: 'The Registrar',
     subject: 'Lease of the hostel land',

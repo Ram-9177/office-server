@@ -17,6 +17,8 @@ import { revisions, labelOf, type RevisionRow } from '../services/revisions';
 import { diffParagraphs, paragraphsOf, readWordTrackedChanges } from '../text/diff';
 import type { Vault } from '../vault';
 import { lockPaper, refuseIfReadOnly } from './working';
+import { runtimeCompleter } from './ai';
+import { OFFICE_SETTINGS, readSetting, SETTING_DEFAULTS } from '../services/settings';
 
 interface SessionRow {
   id: string;
@@ -69,6 +71,46 @@ async function resolveSnapshot(
     label: `Rev ${labelOf(rev)}`,
     at: rev.stamped_at,
     bytes: await vault.read(rev.vault_item_id),
+  };
+}
+
+type ReadAccess = Parameters<typeof enterBusiness>[0] & Parameters<typeof maySee>[0];
+
+/** A paper the person may read, or "no such paper". */
+async function readable(tx: Knex.Transaction, access: ReadAccess, id: string) {
+  const paper = await findDocument(tx, id);
+  const business = await findBusiness(tx, paper.business_id);
+  enterBusiness(access, business);
+  if (!maySee(access, paper, business)) throw noSuchDocument();
+  return paper;
+}
+
+/**
+ * The two sides of a comparison: `to` is always of this paper; `from` is of this paper, or of another
+ * paper the person may read (Batch 19). Both are read as paragraphs.
+ */
+async function twoSides(
+  tx: Knex.Transaction,
+  vault: Vault,
+  access: ReadAccess,
+  id: string,
+  ask: { from: string; to: string; fromDoc?: string | undefined },
+) {
+  const paper = await readable(tx, access, id);
+  const other =
+    ask.fromDoc === undefined || ask.fromDoc === paper.id
+      ? null
+      : await readable(tx, access, ask.fromDoc);
+  const left = other ?? paper;
+  const fromSnap = await resolveSnapshot(tx, vault, left, ask.from);
+  const toSnap = await resolveSnapshot(tx, vault, paper, ask.to);
+  return {
+    paper,
+    other,
+    fromSnap,
+    toSnap,
+    beforeParas: paragraphsOf(fromSnap.bytes, left.ext),
+    afterParas: paragraphsOf(toSnap.bytes, paper.ext),
   };
 }
 
@@ -198,19 +240,18 @@ export const CHANGE_ROUTES: RouteDefinition[] = [
         to: z
           .string({ error: 'Pick the newer version to compare to.' })
           .regex(REF_SHAPE, { error: 'Give the version as v1, rev:<id>, or working.' }),
+        // Batch 19: the left side may be another paper altogether, that the person may also read.
+        fromDoc: input.id('Pick the other paper to compare with.').optional(),
       }),
     },
     async work({ tx, params, query, access, vault }) {
-      const paper = await findDocument(tx, params.id);
-      const business = await findBusiness(tx, paper.business_id);
-      enterBusiness(access, business);
-      if (!maySee(access, paper, business)) throw noSuchDocument();
-
-      const fromSnap = await resolveSnapshot(tx, vault, paper, query.from);
-      const toSnap = await resolveSnapshot(tx, vault, paper, query.to);
-
-      const beforeParas = paragraphsOf(fromSnap.bytes, paper.ext);
-      const afterParas = paragraphsOf(toSnap.bytes, paper.ext);
+      const { paper, other, fromSnap, toSnap, beforeParas, afterParas } = await twoSides(
+        tx,
+        vault,
+        access,
+        params.id,
+        query,
+      );
       const diffs = diffParagraphs(beforeParas, afterParas);
 
       const tracked =
@@ -248,7 +289,12 @@ export const CHANGE_ROUTES: RouteDefinition[] = [
       return {
         status: 200,
         body: {
-          from: { ref: query.from, label: fromSnap.label, at: fromSnap.at.toISOString() },
+          from: {
+            ref: query.from,
+            label: fromSnap.label,
+            at: fromSnap.at.toISOString(),
+            paper: other === null ? null : { id: other.id, title: other.title },
+          },
           to: { ref: query.to, label: toSnap.label, at: toSnap.at.toISOString() },
           summary,
           paragraphs: diffs,
@@ -256,6 +302,84 @@ export const CHANGE_ROUTES: RouteDefinition[] = [
           sessionEditors: sessionEditors.length > 0 ? sessionEditors : ['Not known'],
         },
       };
+    },
+  }),
+
+  route({
+    method: 'post',
+    path: '/documents/:id/compare/ask',
+    permission: 'office.document.view',
+    kind: 'act',
+    input: {
+      params: z.object({ id: input.id() }),
+      body: z.strictObject({
+        from: z
+          .string()
+          .regex(REF_SHAPE, { error: 'Give the version as v1, rev:<id>, or working.' }),
+        to: z.string().regex(REF_SHAPE, { error: 'Give the version as v1, rev:<id>, or working.' }),
+        fromDoc: input.id('Pick the other paper to compare with.').optional(),
+        question: z.string().trim().max(2000).default(''),
+        model: z
+          .string()
+          .regex(/^[A-Za-z0-9._:-]{2,80}$/, { error: 'Pick a model from the list.' })
+          .optional(),
+      }),
+    },
+    async work({ tx, now, params, body, access, vault, unchanged }) {
+      const sides = await twoSides(tx, vault, access, params.id, body);
+      unchanged();
+      const confidentialAllowed =
+        (await readSetting(
+          tx,
+          OFFICE_SETTINGS,
+          'ai.confidential',
+          { campusId: sides.paper.campus_id, businessId: null },
+          now,
+        )) ?? SETTING_DEFAULTS['ai.confidential'];
+      const secret = [sides.paper, sides.other].some((each) => each?.room === 'confidential');
+      if (secret && !confidentialAllowed) {
+        throw new Refusal(
+          403,
+          'CONFIDENTIAL',
+          'Papers of the Confidential room are not sent to the AI.',
+        );
+      }
+      const ai = await runtimeCompleter(tx, sides.paper.campus_id, body.model);
+      if (ai === null) {
+        throw new Refusal(
+          409,
+          'AI_OFF',
+          'The AI is not switched on. An admin switches it on in Connections.',
+        );
+      }
+      const side = (label: string, paras: string[]) =>
+        `${label}\n${paras.map((p, i) => `[${i + 1}] ${p}`).join('\n')}`.slice(0, 60_000);
+      const leftName =
+        sides.other === null
+          ? sides.fromSnap.label
+          : `${sides.other.title} (${sides.fromSnap.label})`;
+      let answer: string;
+      try {
+        answer = await ai.complete(
+          [
+            'You compare two versions of an office paper, or two papers, for an Indian office.',
+            'Answer in plain, short English. Name paragraphs by their numbers, like [3].',
+            'Say what differs that matters (amounts, dates, names, duties, conditions), what one has',
+            'that the other lacks, and anything that looks risky. Do not invent; if unsure, say so.',
+            'You only advise: you never change either paper.',
+          ].join(' '),
+          [
+            side(`LEFT: ${leftName}`, sides.beforeParas),
+            side(`RIGHT: ${sides.paper.title} (${sides.toSnap.label})`, sides.afterParas),
+            body.question === ''
+              ? 'QUESTION: What are the differences that matter, and which side is safer for the office?'
+              : `QUESTION: ${body.question}`,
+          ].join('\n\n'),
+        );
+      } catch {
+        throw new Refusal(503, 'AI_AWAY', 'The AI did not answer. Try again in a minute.');
+      }
+      return { status: 200, body: { answer, model: ai.settings.model } };
     },
   }),
 ];

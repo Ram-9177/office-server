@@ -236,6 +236,7 @@ describe('every table is protected', () => {
       'matters',
       'outbox',
       'outward_copies',
+      'paper_views',
       'print_scans',
       'prints',
       'register_counters',
@@ -251,6 +252,8 @@ describe('every table is protected', () => {
       'user_roles',
       'version_texts',
       'versions',
+      'voice_clips',
+      'voice_notes',
     ]);
     for (const table of tables) {
       expect(table).toEqual({
@@ -281,7 +284,7 @@ describe('every table is protected', () => {
         permissive: 'PERMISSIVE',
       });
     }
-    expect(policies).toHaveLength(39);
+    expect(policies).toHaveLength(42);
   });
 
   it('the one table outside it, instance, holds only which office this is, written once and never changed', async () => {

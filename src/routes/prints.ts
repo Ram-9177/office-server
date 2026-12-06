@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { checkedReason, reasonInput } from '../services/reasons';
 import { Refusal } from '../http/errors';
 import { input, paged } from '../http/input';
 import { route, type RouteDefinition } from '../http/route';
@@ -58,13 +59,14 @@ export const PRINT_ROUTES: RouteDefinition[] = [
     kind: 'act',
     input: {
       params: z.object({ id: input.id() }),
-      body: z
-        .strictObject({
-          refNo: optionalText(80, 'the reference number'),
-        })
-        .default({ refNo: null }),
+      body: z.strictObject({
+        refNo: optionalText(80, 'the reference number'),
+        // Why it is printed (Batch 19): a reason from the office's list and a note.
+        reason: reasonInput,
+      }),
     },
     async work({ tx, user, now, params, body, access, record, vault }) {
+      const reason = await checkedReason(tx, user.campusId, now, body.reason);
       const { revision, paper, business, matter, place } = await lockRevision(
         tx,
         params.id,
@@ -138,6 +140,7 @@ export const PRINT_ROUTES: RouteDefinition[] = [
             revisionId: revision.id,
             pageCount: built.pageCount,
             fileName,
+            reason,
           },
         },
       });

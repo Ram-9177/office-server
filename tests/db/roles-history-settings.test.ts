@@ -406,6 +406,8 @@ describe('making a table append-only', () => {
       },
       { table_name: 'sign_ins', ...kept },
       { table_name: 'versions', ...kept },
+      { table_name: 'voice_clips', ...kept },
+      { table_name: 'voice_notes', ...kept },
     ]);
   });
 

@@ -17,6 +17,8 @@ import {
   wordParagraphsOf,
   writeLaidOut,
 } from '../text/layout';
+import { ALIGNS, fitBody, fitWord, type Align } from '../text/fit';
+import { checkedReason, reasonInput } from '../services/reasons';
 import { ZipError } from '../text/zip';
 import { extensionOf, fingerprintOf, safeName, type Vault } from '../vault';
 import { connectionOf, outboundFetch, secretOf } from '../connections/store';
@@ -50,12 +52,17 @@ interface LetterheadRow {
  * The file that leaves the office: clean, on a letterhead or plain, as PDF or Word. The name holds the
  * title only (law 7). Shared by the download and the mail.
  */
-async function outgoingFile(
+export async function outgoingFile(
   tx: Parameters<typeof documents>[0],
   vault: Vault,
   campusId: string,
   paper: { title: string; ext: string; vault_item_id: string },
-  ask: { letterheadId: string | null; format: 'pdf' | 'docx' },
+  ask: {
+    letterheadId: string | null;
+    format: 'pdf' | 'docx';
+    /** Batch 19: each paragraph's alignment, as the person saw it in the look before printing. */
+    align?: (Align | null)[] | null;
+  },
 ): Promise<{
   bytes: Buffer;
   ext: string;
@@ -81,12 +88,23 @@ async function outgoingFile(
       );
     }
     try {
-      bytes = await cleanFile(intoLetterhead(bytes, await vault.read(head.vault_item_id)), 'docx');
+      // Fitted to the letterhead's page every time; aligned as the person saw it (Batch 19).
+      bytes = await cleanFile(
+        intoLetterhead(bytes, await vault.read(head.vault_item_id), (body) =>
+          fitBody(body, ask.align ?? null),
+        ),
+        'docx',
+      );
     } catch (err) {
       if (err instanceof LayoutRefused) throw new Refusal(409, 'LAYOUT_REFUSED', err.message);
       throw err;
     }
     letterheadName = head.name;
+  } else if (ask.align !== undefined && ask.align !== null) {
+    if (ext !== 'docx') {
+      throw new Refusal(409, 'WORD_ONLY', 'Only a Word paper can be aligned here.');
+    }
+    bytes = fitWord(bytes, ask.align);
   }
   if (ask.format === 'pdf') {
     const pdf = await pdfOfFile(bytes, ext);
@@ -113,6 +131,15 @@ async function outgoingFile(
           : 'application/octet-stream',
   };
 }
+
+/** Each paragraph's alignment, as the person saw it before it left (Batch 19). */
+const alignInput = z
+  .array(
+    z.enum(ALIGNS, { error: 'Align each paragraph left, centre, right or justified.' }).nullable(),
+  )
+  .max(5000)
+  .nullable()
+  .default(null);
 
 const laid = z.strictObject({
   title: z.string().trim().max(300).nullable(),
@@ -554,10 +581,16 @@ export const OUTGOING_ROUTES: RouteDefinition[] = [
       body: z.strictObject({
         letterheadId: input.id('Pick a letterhead from the list.').nullable().default(null),
         format: z.enum(['pdf', 'docx'], { error: 'Pick PDF or Word.' }).default('pdf'),
+        align: alignInput,
+        // Why it leaves (Batch 19): a reason from the office's list and a note.
+        reason: reasonInput,
+        // A print is a download straight to the printer: kept in the history as a print.
+        printing: z.boolean().default(false),
       }),
     },
-    async work({ tx, user, params, body, access, record, vault }) {
+    async work({ tx, user, now, params, body, access, record, vault }) {
       const { paper, place } = await readablePaper(tx, params.id, access);
+      const reason = await checkedReason(tx, user.campusId, now, body.reason);
       const { bytes, ext, letterheadName } = await outgoingFile(
         tx,
         vault,
@@ -569,7 +602,14 @@ export const OUTGOING_ROUTES: RouteDefinition[] = [
         place,
         recordType: 'document',
         recordId: paper.id,
-        change: { downloaded: { letterhead: letterheadName, format: ext } },
+        change: {
+          [body.printing ? 'printedOnLetterhead' : 'downloaded']: {
+            letterhead: letterheadName,
+            format: ext,
+            aligned: body.align !== null,
+            reason,
+          },
+        },
       });
       return {
         status: 201,
@@ -627,6 +667,8 @@ export const OUTGOING_ROUTES: RouteDefinition[] = [
         message: z.string().trim().max(5000).default(''),
         letterheadId: input.id('Pick a letterhead from the list.').nullable().default(null),
         format: z.enum(['pdf', 'docx'], { error: 'Pick PDF or Word.' }).default('pdf'),
+        align: alignInput,
+        reason: reasonInput,
         // One key for one click (Batch 17): the same click sent twice is sent once.
         requestKey: z.uuid({ error: 'Send the key of this click.' }).optional(),
       }),
@@ -657,6 +699,7 @@ export const OUTGOING_ROUTES: RouteDefinition[] = [
               };
         }
       }
+      const reason = await checkedReason(tx, user.campusId, now, body.reason);
       const flow = await connectionOf(tx, user.campusId, 'flow');
       const address = secretOf(flow);
       if (flow?.enabled !== true || address === undefined) {
@@ -734,6 +777,7 @@ export const OUTGOING_ROUTES: RouteDefinition[] = [
             letterhead: file.letterheadName,
             format: file.ext,
             register: entry.number,
+            reason,
           },
         },
       });
@@ -784,7 +828,12 @@ export const OUTGOING_ROUTES: RouteDefinition[] = [
           recordType: 'document',
           recordId: paper.id,
           change: {
-            mailFailed: { to: body.to, letterhead: file.letterheadName, format: file.ext },
+            mailFailed: {
+              to: body.to,
+              letterhead: file.letterheadName,
+              format: file.ext,
+              reason,
+            },
           },
         });
         // Answered, not thrown: the attempt and its line in the history are kept. `sent: false` says so.
@@ -805,15 +854,17 @@ export const OUTGOING_ROUTES: RouteDefinition[] = [
       params: z.object({ id: input.id() }),
       body: z.strictObject({
         how: z.enum(['mail', 'whatsapp', 'qr', 'link'], { error: 'Say how it was shared.' }),
+        reason: reasonInput,
       }),
     },
-    async work({ tx, params, body, access, record }) {
+    async work({ tx, user, now, params, body, access, record }) {
       const { paper, place } = await readablePaper(tx, params.id, access);
+      const reason = await checkedReason(tx, user.campusId, now, body.reason);
       await record({
         place,
         recordType: 'document',
         recordId: paper.id,
-        change: { shared: { how: body.how } },
+        change: { shared: { how: body.how, reason } },
       });
       return { status: 201, body: null };
     },

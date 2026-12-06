@@ -9,7 +9,7 @@ import { makeDocx } from '../../src/text/extract';
 import { tidyByRules, wordParagraphsOf } from '../../src/text/layout';
 import { readZip } from '../../src/text/zip';
 import { adminOfTestDb, appOfTestDb } from '../db/support';
-import { headOfficeVault, no, office } from '../support/office';
+import { headOfficeVault, no, office, REASON } from '../support/office';
 import { clockAt } from '../support/passes';
 
 /** Batch 17: one-click layout, letterheads, a clean download, and sharing the app's own link. */
@@ -221,6 +221,7 @@ describe('letterheads and the download', () => {
   it('downloads the paper inside the letterhead as Word: its words in the marked place, the page kept', async () => {
     const res = await asBytes(
       as(PERSON.babu).post(`/documents/${paperId}/download`, {
+        reason: REASON,
         letterheadId: headId,
         format: 'docx',
       }),
@@ -243,7 +244,7 @@ describe('letterheads and the download', () => {
 
   it('downloads it plain when no letterhead is picked, and writes each download in the history', async () => {
     const res = await asBytes(
-      as(PERSON.babu).post(`/documents/${paperId}/download`, { format: 'docx' }),
+      as(PERSON.babu).post(`/documents/${paperId}/download`, { reason: REASON, format: 'docx' }),
     );
     expect(res.status).toBe(201);
     expect(wordParagraphsOf(binary(res))[0]).toBe('Renewal of lease');
@@ -251,8 +252,8 @@ describe('letterheads and the download', () => {
       rows: { what: string }[];
     };
     expect(lines.rows.slice(0, 2).map((r) => r.what)).toEqual([
-      'Downloaded it, as Word',
-      'Downloaded it on the letterhead “Made-up Trust”, as Word',
+      'Downloaded it, as Word — For our records: A copy for the office file',
+      'Downloaded it on the letterhead “Made-up Trust”, as Word — For our records: A copy for the office file',
     ]);
   });
 });
@@ -260,7 +261,12 @@ describe('letterheads and the download', () => {
 describe('sharing the app’s own link', () => {
   it('writes the share in the history and gives a QR code of the app’s link', async () => {
     expect(
-      (await as(PERSON.drIyer).post(`/documents/${paperId}/shared`, { how: 'whatsapp' })).status,
+      (
+        await as(PERSON.drIyer).post(`/documents/${paperId}/shared`, {
+          reason: REASON,
+          how: 'whatsapp',
+        })
+      ).status,
     ).toBe(201);
     const qr = await asBytes(
       as(PERSON.drIyer).get(
@@ -280,14 +286,19 @@ describe('sharing the app’s own link', () => {
       rows: { what: string; role: { label: string } }[];
     };
     expect(lines.rows[0]).toMatchObject({
-      what: 'Shared its link on WhatsApp',
+      what: 'Shared its link on WhatsApp — For our records: A copy for the office file',
       role: { label: 'Chairman' },
     });
   });
 
   it('is refused to a role that may not share', async () => {
     expect(
-      no(await as(PERSON.msFarah).post(`/documents/${paperId}/shared`, { how: 'mail' }))[0],
+      no(
+        await as(PERSON.msFarah).post(`/documents/${paperId}/shared`, {
+          reason: REASON,
+          how: 'mail',
+        }),
+      )[0],
     ).toBe(403);
   });
 });

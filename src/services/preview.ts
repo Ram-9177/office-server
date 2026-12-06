@@ -84,6 +84,11 @@ export async function previewOf(
   tx: Knex.Transaction,
   vault: Vault,
   paper: Pick<DocumentRow, 'id' | 'ext' | 'vault_item_id' | 'current_revision'>,
+  /**
+   * Batch 19: show what changed after this version only ("since you last looked", or a version the
+   * person picks). Without it, changes are shown since the version the current Final was made from.
+   */
+  options: { since?: number } = {},
 ): Promise<Preview> {
   const kind = paper.ext.toLowerCase();
   if (!READERS.includes(kind)) {
@@ -143,7 +148,7 @@ export async function previewOf(
       { column: 'revisions.minor', order: 'desc' },
     ])
     .first<{ n: number } | undefined>('versions.n');
-  const sinceVersion = since?.n ?? null;
+  const sinceVersion = options.since ?? since?.n ?? null;
 
   let entries: PreviewParagraph[] = [];
   // Every version's words at once: kept ones from the database, the rest read side by side.
@@ -208,6 +213,15 @@ export async function previewOf(
     }
     // Removed paragraphs shown earlier stay where they were, after the paragraph that stood before them.
     entries = carryRemoved(entries, next, showRemoved);
+  }
+  if (options.since !== undefined) {
+    // What was already there at the version picked reads as plain text: only what came after is marked.
+    for (const each of entries) {
+      if (each.status !== 'removed' && each.by.version <= options.since) {
+        each.status = 'same';
+        each.runs = [{ text: each.text, change: 'same' }];
+      }
+    }
   }
   let index = 0;
   for (const each of entries) {

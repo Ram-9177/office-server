@@ -12,6 +12,7 @@ import {
   type AskCitation,
   type SuggestedTags,
   aiResearcher,
+  aiCompleter,
   type AiModel,
 } from '../ai';
 import type { AiSettings } from '../config';
@@ -152,6 +153,18 @@ export async function runtimeAiClient(
   return process.env.AI_PROVIDER?.trim()
     ? aiClientFromSettings(settings)
     : aiClientFromSettings(settings, outboundFetch);
+}
+
+/** One plain question to the office's AI with the picked model (Batch 19); null when the AI is off. */
+export async function runtimeCompleter(tx: Knex.Transaction, campusId: string, model?: string) {
+  const settings = await runtimeAiSettings(tx, campusId, model);
+  if (settings === null) return null;
+  return {
+    settings,
+    complete: process.env.AI_PROVIDER?.trim()
+      ? aiCompleter(settings)
+      : aiCompleter(settings, outboundFetch),
+  };
 }
 
 /** The research call with the office's AI and the picked model; null when the AI is off. */

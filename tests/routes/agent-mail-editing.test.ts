@@ -10,7 +10,7 @@ import { OFFICE_SETTINGS, changeSetting } from '../../src/services/settings';
 import { randomBytes } from 'node:crypto';
 import { makeDocx } from '../../src/text/extract';
 import { adminOfTestDb, appOfTestDb } from '../db/support';
-import { no, office } from '../support/office';
+import { no, office, REASON } from '../support/office';
 import { clockAt } from '../support/passes';
 
 /**
@@ -84,6 +84,7 @@ afterAll(async () => {
 
 describe('mail through Power Automate', () => {
   const mail = {
+    reason: REASON,
     to: ['registrar@made-up.example'],
     receiver: 'The Registrar',
     subject: 'Hostel block',
@@ -167,6 +168,7 @@ describe('mailing a Final', () => {
     const revId = (stamped.body as { revision: { id: string } }).revision.id;
     later();
     const res = await as(PERSON.babu).post(`/documents/${lease}/mail`, {
+      reason: REASON,
       to: ['registrar@made-up.example'],
       receiver: 'The Registrar',
       subject: 'Lease renewal',
@@ -189,6 +191,7 @@ describe('mailing a Final', () => {
 
   it('keeps the subject on one line', async () => {
     const res = await as(PERSON.babu).post(`/documents/${paperId}/mail`, {
+      reason: REASON,
       to: ['registrar@made-up.example'],
       receiver: 'The Registrar',
       subject: 'Hostel\r\nBcc: someone@made-up.example',
@@ -205,6 +208,7 @@ describe('mailing a Final', () => {
     try {
       later();
       const res = await as(PERSON.babu).post(`/documents/${paperId}/mail`, {
+        reason: REASON,
         to: ['registrar@made-up.example'],
         receiver: 'The Registrar',
         subject: 'Hostel block',
@@ -258,6 +262,7 @@ describe('the size of a mail', () => {
     );
     posted.length = 0;
     const res = await as(PERSON.babu).post(`/documents/${big}/mail`, {
+      reason: REASON,
       to: ['registrar@made-up.example'],
       receiver: 'The Registrar',
       subject: 'Annexure',

@@ -112,6 +112,10 @@ describe('where things live', () => {
         'mail_sends',
         // More Microsoft accounts under the office's umbrella, for mail (Batch 18).
         'mail_accounts',
+        // What each person last read, and voice notes (Batch 19).
+        'paper_views',
+        'voice_clips',
+        'voice_notes',
       ].sort(),
     );
   });

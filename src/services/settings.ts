@@ -77,7 +77,34 @@ export const OFFICE_SETTINGS = defineSettings({
     label: 'The largest file, in MB, that is sent by mail through Power Automate (default 20)',
     value: z.number().int().min(1).max(100),
   },
+  'share.reasons': {
+    label:
+      'The reasons a person picks from when a paper is downloaded, printed or shared (Batch 19)',
+    value: z
+      .array(z.string().trim().min(2).max(60))
+      .min(1)
+      .max(20)
+      .refine((list) => new Set(list.map((each) => each.toLowerCase())).size === list.length, {
+        message: 'Each reason once.',
+      }),
+  },
+  'voice.most_minutes': {
+    label: 'The longest voice note, in minutes (default 5)',
+    value: z.number().int().min(1).max(15),
+  },
 });
+
+/** The reasons offered when nobody has set the list. */
+export const DEFAULT_REASONS = [
+  'To the bank',
+  'For signature',
+  'For the Chairman',
+  'To a government office',
+  'To a vendor or contractor',
+  'For a meeting',
+  'For our records',
+  'Other',
+] as const;
 
 /** The value each Office setting takes when nobody has set it. */
 export const SETTING_DEFAULTS = {
@@ -87,6 +114,8 @@ export const SETTING_DEFAULTS = {
   'ai.web_with_paper': false,
   'ai.web_searches': 5,
   'ai.deep_searches': 20,
+  'share.reasons': [...DEFAULT_REASONS],
+  'voice.most_minutes': 5,
 } as const;
 
 const values = (tx: Knex.Transaction) => tx.withSchema('office').table('setting_values');

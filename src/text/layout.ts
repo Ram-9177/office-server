@@ -118,7 +118,11 @@ export function writeLaidOut(bytes: Buffer, laid: Laid): Buffer {
  * logo and styles; the paper's words. Both are Word files. A paper with pictures is refused: its pictures
  * live in its own file and would not come across.
  */
-export function intoLetterhead(paper: Buffer, letterhead: Buffer): Buffer {
+export function intoLetterhead(
+  paper: Buffer,
+  letterhead: Buffer,
+  shape: (body: string) => string = (body) => body,
+): Buffer {
   const paperXml = readZip(paper, (n) => n === DOCUMENT_PART)
     .get(DOCUMENT_PART)
     ?.toString('utf8');
@@ -136,7 +140,7 @@ export function intoLetterhead(paper: Buffer, letterhead: Buffer): Buffer {
       'This paper has pictures or links of its own. Download it without a letterhead, or put its pictures in the letterhead file.',
     );
   }
-  const content = paperBody.replace(/<w:sectPr\b[\s\S]*<\/w:sectPr>\s*$/, '');
+  const content = shape(paperBody.replace(/<w:sectPr\b[\s\S]*<\/w:sectPr>\s*$/, ''));
   const headBody = /<w:body>([\s\S]*)<\/w:body>/.exec(headXml)?.[1] ?? '';
   const headSect = /<w:sectPr\b[\s\S]*<\/w:sectPr>\s*$/.exec(headBody)?.[0] ?? '';
   // What the letterhead holds in its body above the place for the letter (its own address lines, say)

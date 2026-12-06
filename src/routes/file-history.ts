@@ -40,8 +40,53 @@ const WORDS: Record<string, string> = {
   'office.research.check': 'Checked the AI note',
 };
 
+/** "— For the bank: to SBI Guntur", from the reason kept with the act (Batch 19). */
+function because(part: unknown): string {
+  const reason = (part as { reason?: { pick?: string; note?: string } } | undefined)?.reason;
+  if (reason?.pick === undefined) return '';
+  return ` — ${reason.pick}${reason.note ? `: ${reason.note}` : ''}`;
+}
+
 /** What an act did, in a sentence a person reads, from its permission and what it changed. */
 export function whatWasDone(act: string, change: Record<string, unknown>): string {
+  return (
+    said(act, change) +
+    because(
+      change.downloaded ??
+        change.printedOnLetterhead ??
+        change.mailed ??
+        change.mailFailed ??
+        change.shared ??
+        change.printed,
+    )
+  );
+}
+
+const LANGUAGE_NAMES: Record<string, string> = {
+  te: 'Telugu',
+  hi: 'Hindi',
+  en: 'English',
+  ta: 'Tamil',
+  kn: 'Kannada',
+  ml: 'Malayalam',
+  mr: 'Marathi',
+  ur: 'Urdu',
+  or: 'Odia',
+  bn: 'Bengali',
+  gu: 'Gujarati',
+};
+
+function said(act: string, change: Record<string, unknown>): string {
+  if (change.voiceNote !== undefined) {
+    const v = change.voiceNote as { language?: string };
+    const name = LANGUAGE_NAMES[v.language ?? ''];
+    return `Left a voice note${name === undefined ? '' : ` in ${name}`}`;
+  }
+  if (change.voiceRecorded !== undefined) return 'Recorded a voice note';
+  if (change.printedOnLetterhead !== undefined) {
+    const d = change.printedOnLetterhead as { letterhead?: string | null };
+    return `Printed it${d.letterhead ? ` on the letterhead “${d.letterhead}”` : ''}`;
+  }
   if (act === 'office.document.edit') {
     if (change.editOpened !== undefined) return 'Opened it in Word';
     if (change.paragraph !== undefined) {

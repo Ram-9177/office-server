@@ -33,7 +33,7 @@ export const SETTINGS_ROUTES: RouteDefinition[] = [
         rows.push({
           key,
           label: OFFICE_SETTINGS.definitions[key].label,
-          kind: typeof usual === 'boolean' ? 'yes-no' : 'number',
+          kind: typeof usual === 'boolean' ? 'yes-no' : Array.isArray(usual) ? 'list' : 'number',
           value: set ?? usual,
           usual,
           set: set !== undefined,
@@ -52,7 +52,9 @@ export const SETTINGS_ROUTES: RouteDefinition[] = [
       params: z.object({
         key: z.enum(KEYS as [Key, ...Key[]], { error: 'There is no such setting.' }),
       }),
-      body: z.strictObject({ value: z.union([z.number(), z.boolean()]) }),
+      body: z.strictObject({
+        value: z.union([z.number(), z.boolean(), z.array(z.string().max(200)).max(50)]),
+      }),
     },
     async work({ tx, user, now, params, body, access, record, actingAt, unchanged }) {
       const office = officeAsAWhole(user.campusId);
@@ -66,7 +68,7 @@ export const SETTINGS_ROUTES: RouteDefinition[] = [
         );
       }
       const before = await readSetting(tx, OFFICE_SETTINGS, params.key, office, now);
-      if (before === checked.data) {
+      if (JSON.stringify(before) === JSON.stringify(checked.data)) {
         unchanged();
         return { status: 200, body: { key: params.key, value: checked.data } };
       }

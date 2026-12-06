@@ -10,6 +10,9 @@ import { NOW, passFor } from './passes';
 type Person = (typeof PERSON)[keyof typeof PERSON];
 
 /** What a refused call answers with: the status, the short code, and the sentence the person reads. */
+/** Why a paper leaves, as every download, print, mail and share now says (Batch 19). */
+export const REASON = { pick: 'For our records', note: 'A copy for the office file' };
+
 export const no = (res: Response): [number, string, string] => {
   const body = res.body as { code: string; error: string };
   return [res.status, body.code, body.error];

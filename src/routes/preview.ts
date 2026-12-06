@@ -1,3 +1,4 @@
+import type { Knex } from 'knex';
 import { z } from 'zod';
 import { OFFICE_CATALOGUE } from '../access';
 import { Refusal } from '../http/errors';
@@ -36,19 +37,86 @@ const paragraphChange = z.strictObject({
   note: z.string().trim().max(200).optional(),
 });
 
+const paperViews = (tx: Knex.Transaction) => tx.withSchema('office').table('paper_views');
+
 export const PREVIEW_ROUTES: RouteDefinition[] = [
   route({
     method: 'get',
     path: '/documents/:id/preview',
     permission: 'office.document.view',
     kind: 'read',
-    input: { params: z.object({ id: input.id() }) },
-    async work({ tx, params, access, vault }) {
+    input: {
+      params: z.object({ id: input.id() }),
+      // Batch 19: mark only what changed after this version.
+      query: z.strictObject({
+        since: z.coerce
+          .number({ error: 'Pick a version to compare from.' })
+          .int()
+          .min(1, { error: 'Pick a version to compare from.' })
+          .max(1_000_000)
+          .optional(),
+      }),
+    },
+    async work({ tx, user, params, query, access, vault }) {
       const paper = await findDocument(tx, params.id);
       const business = await findBusiness(tx, paper.business_id);
       enterBusiness(access, business);
       if (!maySee(access, paper, business)) throw noSuchDocument();
-      return { status: 200, body: await previewOf(tx, vault, paper) };
+      const seen = await paperViews(tx)
+        .where({ user_id: user.userId, document_id: paper.id })
+        .first<{ version_n: number; seen_at: Date } | undefined>('version_n', 'seen_at');
+      const preview = await previewOf(
+        tx,
+        vault,
+        paper,
+        query.since === undefined ? {} : { since: query.since },
+      );
+      return {
+        status: 200,
+        body: {
+          ...preview,
+          // The version this person last read here, and when: "what changed since you last looked".
+          lastSeen:
+            seen === undefined ? null : { version: seen.version_n, at: seen.seen_at.toISOString() },
+        },
+      };
+    },
+  }),
+
+  route({
+    method: 'post',
+    path: '/documents/:id/seen',
+    permission: 'office.document.view',
+    kind: 'act',
+    input: {
+      params: z.object({ id: input.id() }),
+      body: z.strictObject({
+        version: z.number({ error: 'Say which version was read.' }).int().min(1).max(1_000_000),
+      }),
+    },
+    async work({ tx, user, now, params, body, access, unchanged }) {
+      const paper = await findDocument(tx, params.id);
+      const business = await findBusiness(tx, paper.business_id);
+      enterBusiness(access, business);
+      if (!maySee(access, paper, business)) throw noSuchDocument();
+      // A look is not an act on the paper: no history line, only the person's own place kept.
+      unchanged();
+      const newest = await tx
+        .withSchema('office')
+        .table('versions')
+        .where('document_id', paper.id)
+        .max<{ n: number | null }>('n as n')
+        .first();
+      const version = Math.min(body.version, newest?.n ?? body.version);
+      await tx.raw(
+        `insert into office.paper_views (org_id, campus_id, user_id, document_id, version_n, seen_at)
+         values (?, ?, ?, ?, ?, ?)
+         on conflict (org_id, user_id, document_id)
+         do update set version_n = greatest(office.paper_views.version_n, excluded.version_n),
+                       seen_at = excluded.seen_at, updated_at = now()`,
+        [paper.org_id, paper.campus_id, user.userId, paper.id, version, now],
+      );
+      return { status: 200, body: { version } };
     },
   }),
 

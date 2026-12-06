@@ -36,6 +36,8 @@ describe('the office settings', () => {
       'ai.web_searches',
       'ai.deep_searches',
       'mail.most_mb',
+      'share.reasons',
+      'voice.most_minutes',
     ]);
     expect(rows.find((r) => r.key === 'ai.confidential')).toMatchObject({
       value: false,
