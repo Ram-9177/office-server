@@ -20,7 +20,7 @@ NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
-ReadWritePaths=/srv/office-staging/office-server
+ReadWritePaths=/srv/office-staging/office-server /srv/office-staging/vault
 ReadOnlyPaths=/srv/office-staging/keys
 
 [Install]

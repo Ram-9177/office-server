@@ -14,3 +14,10 @@ describe('deploy/update.sh', () => {
     );
   });
 });
+
+describe('deploy/office-server-staging.service', () => {
+  it('lets staging write its stand-in vault (7 Dec: every upload failed outside the sandbox)', () => {
+    const unit = readFileSync('deploy/office-server-staging.service', 'utf8');
+    expect(unit).toMatch(/^ReadWritePaths=.*\/srv\/office-staging\/vault/m);
+  });
+});
