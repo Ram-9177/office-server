@@ -19,6 +19,12 @@ for repo in office-server office-ui; do
   cd "$base/$repo" && as git fetch --tags --prune origin && as git checkout --quiet "$ref"
 done
 cd "$base/office-server" && as npm ci && as npm run build && as npm run db:migrate
+# Staging always says so in its .env: the seed and the stand-in vault are allowed only there (7 Dec:
+# a staging set up before first-install.sh wrote this line could not be seeded, and would not restart).
+if [ "$env" = staging ]; then
+  as grep -q '^OFFICE_STAGE=staging$' "$base/office-server/.env" ||
+    echo 'OFFICE_STAGE=staging' | as tee -a "$base/office-server/.env" >/dev/null
+fi
 # Staging only: the made-up office, the first time or when asked (6 Dec, Sri). Live is never seeded.
 seeding=no
 if [ "$env" = staging ] && { [ ! -f "$base/.seeded" ] || [ "${2:-}" = "--seed" ]; }; then
