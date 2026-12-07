@@ -1,4 +1,5 @@
-import { chmodSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { connectAsAdmin } from '../../src/db/knex';
 import { loadConfig, loadDbAdminSettings } from '../../src/config';
 import { setScope } from '../../src/db/scope';
@@ -41,7 +42,13 @@ async function main(): Promise<void> {
     // The made-up files of a staging that keeps them on its own disk go with its database: a paper's
     // file left behind would stand in the way of the same title filed again.
     const vault = loadConfig(process.env).vault;
-    if (vault.kind === 'standin') rmSync(vault.dir, { recursive: true, force: true });
+    if (vault.kind === 'standin') {
+      // Empty what is inside, keep the folder: the server writes into it at once, and its parent
+      // may be root's, where the server's user cannot make it again (7 Dec, staging).
+      mkdirSync(vault.dir, { recursive: true });
+      for (const name of readdirSync(vault.dir))
+        rmSync(path.join(vault.dir, name), { recursive: true, force: true });
+    }
     const printed: string[] = [];
     await db.transaction(async (trx) => {
       await setScope(trx, {
