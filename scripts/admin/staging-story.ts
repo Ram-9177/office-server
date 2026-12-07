@@ -1,5 +1,12 @@
 import { createPrivateKey, type KeyObject } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { loadDbAdminSettings } from '../../src/config';
+import { connectAsAdmin } from '../../src/db/knex';
+import { setScope } from '../../src/db/scope';
+import { ingestMailboxMessages, type MailboxRow } from '../../src/mail';
+import { readZip, makeZip } from '../../src/text/zip';
+import { standinVaults } from '../../src/vault/standin';
 import { mintPass } from '../../src/auth/mint';
 import { loadConfig } from '../../src/config';
 import { BUSINESS, MATTER } from '../../src/db/seeds/businesses';
@@ -502,6 +509,12 @@ async function main(): Promise<void> {
   const kiranFamily = [...roleOf.entries()].find(([k]) => k.startsWith('kiran:'));
   if (kiranFamily !== undefined) roleOf.set('kiran:', kiranFamily[1]);
 
+  // `npm run staging:more` (7 Dec): only the part that fills the rest, on a staging already filled.
+  if (process.argv.includes('--rest-only')) {
+    console.log(await fillTheRest(call, config, {}));
+    return;
+  }
+
   // The Matters the story needs, made by the records owner (or the Business's General Matter).
   const matters: Record<string, string> = {
     uni: MATTER.uniGeneral.id,
@@ -721,11 +734,414 @@ async function main(): Promise<void> {
   );
   for (const row of look.rows.slice(0, 2)) await call('drIyer', 'GET', `/documents/${row.id}`);
 
+  const more = await fillTheRest(call, config, matters);
+
   console.log(
     `The working fortnight is played: ${papers} papers with real files (${finals} stamps, ${sent} sent out, one withdrawn), ` +
       `${INWARD.length} inward letters with replies falling due, ${WAITING.length} files waiting in the Inbox, ` +
-      'Confidential and Family papers, and one paper left open without a closing note.',
+      'Confidential and Family papers, and one paper left open without a closing note. ' +
+      more,
   );
+}
+
+type Call = <T>(
+  who: Who,
+  method: string,
+  path: string,
+  body?: unknown,
+  as?: string,
+  raw?: Buffer,
+) => Promise<T>;
+
+/** A Word letterhead: the office's name at the top, the letter's place in the middle, a line at the foot. */
+function letterhead(top: string, foot: string): Buffer {
+  const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+  const out: Record<string, Buffer | string> = {};
+  for (const [name, content] of readZip(makeDocx(['x']), () => true)) out[name] = content;
+  out['word/document.xml'] =
+    `<?xml version="1.0"?><w:document ${W}><w:body><w:p><w:r><w:t>${top}</w:t></w:r></w:p>` +
+    `<w:p><w:r><w:t>{{letter}}</w:t></w:r></w:p><w:p><w:r><w:t>${foot}</w:t></w:r></w:p>` +
+    `<w:sectPr><w:pgMar w:top="2000" w:left="1440" w:right="1440" w:bottom="1440"/></w:sectPr></w:body></w:document>`;
+  return makeZip(out);
+}
+
+/** Made-up mail for the practice mailbox: what came in and what went out over three weeks. */
+const MAIL: {
+  from: string;
+  to: string;
+  subject: string;
+  body: string;
+  days: number;
+  sent?: true;
+}[] = [
+  {
+    from: 'collector.guntur@example.gov.in',
+    to: 'office.desk@example.org',
+    subject: 'Land survey of Chebrolu: site visit on Thursday',
+    body: 'The surveyor will visit the Chebrolu site on Thursday at 11. Please keep the 1998 sale deed ready.',
+    days: 1,
+  },
+  {
+    from: 'office.desk@example.org',
+    to: 'collector.guntur@example.gov.in',
+    subject: 'Re: Land survey of Chebrolu: site visit on Thursday',
+    body: 'Thank you. Our records officer will meet the surveyor with the sale deed.',
+    days: 1,
+    sent: true,
+  },
+  {
+    from: 'naac.coordinator@example.org',
+    to: 'office.desk@example.org',
+    subject: 'NAAC: self-study report, last date 20 December',
+    body: 'The self-study report must be uploaded by 20 December. Criterion 3 is still incomplete.',
+    days: 2,
+  },
+  {
+    from: 'manager.tenali@example-bank.in',
+    to: 'office.desk@example.org',
+    subject: 'Loan file: two signatures missing on page 4',
+    body: 'Two signatures are missing on page 4 of the hostel loan agreement. Please send the signed page.',
+    days: 3,
+  },
+  {
+    from: 'office.desk@example.org',
+    to: 'manager.tenali@example-bank.in',
+    subject: 'Re: Loan file: two signatures missing on page 4',
+    body: 'The signed page goes to you by hand tomorrow with Ramesh.',
+    days: 3,
+    sent: true,
+  },
+  {
+    from: 'fire.officer@example.gov.in',
+    to: 'office.desk@example.org',
+    subject: 'Fire NOC renewal for the hostels',
+    body: 'Renewal of the fire NOC needs the inspection report and the refill receipts of the extinguishers.',
+    days: 4,
+  },
+  {
+    from: 'secretary@example-trust.org',
+    to: 'office.desk@example.org',
+    subject: 'Board of Trustees: date for the December meeting',
+    body: 'The trustees propose 18 December at 4 pm. Please confirm the Chairman is free.',
+    days: 5,
+  },
+  {
+    from: 'office.desk@example.org',
+    to: 'secretary@example-trust.org',
+    subject: 'Re: Board of Trustees: date for the December meeting',
+    body: 'The Chairman is free on 18 December at 4 pm. The agenda follows.',
+    days: 5,
+    sent: true,
+  },
+  {
+    from: 'accounts@example-builders.in',
+    to: 'office.desk@example.org',
+    subject: 'Hostel block: running bill 7',
+    body: 'Running bill 7 for the hostel block is attached for approval. Amount ₹18,40,000.',
+    days: 6,
+  },
+  {
+    from: 'principal@example-college.edu',
+    to: 'office.desk@example.org',
+    subject: 'Rural scholarship: 42 applications received',
+    body: '42 applications came in for the rural scholarship. The committee meets on Monday.',
+    days: 7,
+  },
+  {
+    from: 'auditor@example-ca.in',
+    to: 'office.desk@example.org',
+    subject: 'Statutory audit: list of papers needed',
+    body: 'Please keep the lease deeds, the loan sanction letters and the trust deed ready for the audit.',
+    days: 8,
+  },
+  {
+    from: 'office.desk@example.org',
+    to: 'auditor@example-ca.in',
+    subject: 'Re: Statutory audit: list of papers needed',
+    body: 'The papers will be ready in the records room from Wednesday.',
+    days: 8,
+    sent: true,
+  },
+  {
+    from: 'newsletter@example-edu-news.com',
+    to: 'office.desk@example.org',
+    subject: 'This week in higher education',
+    body: 'Our weekly digest of higher education news.',
+    days: 9,
+  },
+  {
+    from: 'registrar@example-university.edu',
+    to: 'office.desk@example.org',
+    subject: 'Affiliation renewal: inspection team',
+    body: 'The inspection team for affiliation renewal visits in the first week of January.',
+    days: 10,
+  },
+  {
+    from: 'municipal.office@example.gov.in',
+    to: 'office.desk@example.org',
+    subject: 'Property tax: second half-year notice',
+    body: 'The second half-year property tax for the hostel land is due by 31 December.',
+    days: 11,
+  },
+  {
+    from: 'office.desk@example.org',
+    to: 'municipal.office@example.gov.in',
+    subject: 'Re: Property tax: second half-year notice',
+    body: 'The tax will be paid this week. Please share the challan number.',
+    days: 11,
+    sent: true,
+  },
+  {
+    from: 'insurance@example-insure.in',
+    to: 'office.desk@example.org',
+    subject: 'Family house insurance: renewal due',
+    body: 'The insurance of the Guntur family house is due for renewal on 2 January.',
+    days: 12,
+  },
+  {
+    from: 'architect@example-design.in',
+    to: 'office.desk@example.org',
+    subject: 'Library extension: revised drawings',
+    body: "The revised drawings of the library extension follow the trustees' comments.",
+    days: 13,
+  },
+  {
+    from: 'office.desk@example.org',
+    to: 'architect@example-design.in',
+    subject: 'Re: Library extension: revised drawings',
+    body: 'The Chairman will see the drawings on Friday.',
+    days: 13,
+    sent: true,
+  },
+  {
+    from: 'hr@example-college.edu',
+    to: 'office.desk@example.org',
+    subject: 'Staff selection committee: names',
+    body: 'Please send the names for the staff selection committee by Friday.',
+    days: 15,
+  },
+  {
+    from: 'electricity@example-power.in',
+    to: 'office.desk@example.org',
+    subject: 'Hostel meter: load increase approved',
+    body: 'The load increase for the hostel meter is approved from 1 January.',
+    days: 17,
+  },
+  {
+    from: 'office.desk@example.org',
+    to: 'electricity@example-power.in',
+    subject: 'Re: Hostel meter: load increase approved',
+    body: 'Thank you. We will pay the additional deposit by the 20th.',
+    days: 17,
+    sent: true,
+  },
+  {
+    from: 'collector.guntur@example.gov.in',
+    to: 'office.desk@example.org',
+    subject: 'Chebrolu land: survey number to be confirmed',
+    body: 'Please confirm the survey number of the Chebrolu land as in your records.',
+    days: 19,
+  },
+  {
+    from: 'alumni@example-college.edu',
+    to: 'office.desk@example.org',
+    subject: 'Alumni meet: Chairman invited',
+    body: 'The alumni association invites the Chairman to the meet on 28 December.',
+    days: 21,
+  },
+];
+
+/**
+ * The screens the fortnight leaves empty, filled too (7 Dec, Sri: "seeded data across the project"):
+ * people's made-up email addresses, two letterheads, an AI app the admin allows and Babu connects, a
+ * practice mailbox with three weeks of made-up mail, old files waiting in Legacy, and recent Family work.
+ */
+async function fillTheRest(
+  call: Call,
+  config: ReturnType<typeof loadConfig>,
+  matters: Record<string, string>,
+): Promise<string> {
+  // Made-up addresses, so People and roles shows how to reach each person.
+  const people = await call<{ rows: { id: string; name: string; email: string | null }[] }>(
+    'msFarah',
+    'GET',
+    '/people?pageSize=100',
+  );
+  for (const person of people.rows) {
+    if (person.email !== null) continue;
+    const local = person.name
+      .toLowerCase()
+      .replace(/^(dr|ms|mr|mrs) /, '')
+      .replace(/[^a-z]+/g, '.');
+    await call('msFarah', 'PATCH', `/people/${person.id}`, { email: `${local}@example.org` });
+  }
+
+  const heads = await call<{ rows: { name: string }[] }>('anand', 'GET', '/letterheads');
+  if (heads.rows.length === 0) {
+    await call(
+      'anand',
+      'POST',
+      `/letterheads?name=${encodeURIComponent('Chairman’s Office')}&file=office.docx`,
+      undefined,
+      undefined,
+      letterhead('MADE-UP CHAIRMAN’S OFFICE, GUNTUR', 'Made-up office road, Guntur 522001'),
+    );
+    await call(
+      'anand',
+      'POST',
+      `/letterheads?name=${encodeURIComponent('Sunrise Educational Trust')}&file=trust.docx`,
+      undefined,
+      undefined,
+      letterhead('MADE-UP SUNRISE EDUCATIONAL TRUST', 'Regd. office: made-up street, Tenali'),
+    );
+  }
+
+  // Each part looks first, so running it again adds nothing twice.
+  const apps = await call<{ apps?: { id: string; clientKey: string }[] }>(
+    'msFarah',
+    'GET',
+    '/ai/apps',
+  );
+  const app =
+    apps.apps?.find((each) => each.clientKey === 'claude-desktop') ??
+    (await call<{ id: string }>('msFarah', 'POST', '/ai/apps', {
+      clientKey: 'claude-desktop',
+      name: 'Claude Desktop',
+    }));
+  await call('babu', 'POST', '/ai/connections', { appId: app.id });
+
+  const boxes = await call<{ rows?: { id: string; address: string }[] }>(
+    'babu',
+    'GET',
+    '/mailboxes',
+  );
+  const box =
+    boxes.rows?.find((each) => each.address === 'office.desk@example.org') ??
+    (await call<{ id: string }>('babu', 'POST', '/mailboxes', {
+      address: 'office.desk@example.org',
+      provider: 'standin',
+      visibility: 'office',
+      startDate: india(-30),
+    }));
+  const db = connectAsAdmin(loadDbAdminSettings(process.env));
+  let mails = 0;
+  try {
+    await db.transaction(async (trx) => {
+      await setScope(trx, {
+        orgId: CAMPUS.aMain.orgId,
+        campusId: CAMPUS.aMain.id,
+        campusScope: 'SINGLE',
+        allowedCampuses: [],
+      });
+      const row = await trx
+        .withSchema('office')
+        .table('mailboxes')
+        .where('id', box.id)
+        .first<MailboxRow>();
+      const now = new Date();
+      const got = await ingestMailboxMessages(
+        trx,
+        row,
+        MAIL.map((m, at) => ({
+          internetMessageId: `<staging-${at}@example.org>`,
+          subject: m.subject,
+          sender: m.from,
+          recipients: m.to,
+          folder: m.sent === true ? 'sent' : 'inbox',
+          sentAt: new Date(now.getTime() - m.days * 86_400_000 - at * 600_000),
+          bodyText: m.body,
+        })),
+        now,
+      );
+      mails = got.imported;
+    });
+  } finally {
+    await db.destroy();
+  }
+
+  // Old folders copied into Legacy, the way the office brings in what it kept before the app.
+  let old = 0;
+  if (config.vault.kind === 'standin') {
+    const vault = standinVaults(path.resolve(process.cwd(), config.vault.dir)).of({
+      orgId: CAMPUS.aMain.orgId,
+      campusId: CAMPUS.aMain.id,
+    });
+    const OLD: [string, string, string[]][] = [
+      [
+        'SRU/2019 Hostel',
+        'Hostel tender notice 2019.docx',
+        ['Tender notice for the hostel block, 2019.', 'Last date: 15 March 2019.'],
+      ],
+      [
+        'SRU/2019 Hostel',
+        'Hostel tender comparison.docx',
+        ['Comparison of three tenders.', 'Lowest: made-up builders, ₹4.2 crore.'],
+      ],
+      [
+        'SET/2020 Scholarships',
+        'Scholarship rules 2020.docx',
+        ['Rules of the rural scholarship, 2020 edition.'],
+      ],
+      [
+        'SET/2020 Scholarships',
+        'Selected students 2020.docx',
+        ['List of 30 made-up students selected in 2020.'],
+      ],
+      [
+        'CO/2018 Letters',
+        'Letter to the Collector 2018.docx',
+        ['To the District Collector, Guntur.', 'Sub: land records of Chebrolu.'],
+      ],
+      [
+        'CO/2018 Letters',
+        'Reply from the bank 2018.docx',
+        ['From the made-up bank, Tenali.', 'Sub: hostel loan sanction.'],
+      ],
+      ['Old scans', 'Trust deed 1994 (typed copy).docx', ['Typed copy of the trust deed of 1994.']],
+    ];
+    for (const [folder, name, lines] of OLD) {
+      if ((await vault.find({ room: 'legacy', folder, name })) !== undefined) continue;
+      await vault.put({ room: 'legacy', folder, name }, makeDocx(lines), new Date());
+      old += 1;
+    }
+    await call('anand', 'POST', '/legacy/look', { businessId: BUSINESS.co.id });
+  }
+
+  // Kiran's own week in the Family Business, so his Today has something on it.
+  const family = [
+    {
+      party: 'Made-up Insurance Co',
+      subject: 'Family house insurance renewal',
+      ref: 'POL/77812',
+      due: 4,
+    },
+    {
+      party: 'Made-up Municipal Office',
+      subject: 'Family house property tax',
+      ref: 'PT/2026/551',
+      due: 9,
+    },
+  ];
+  for (const line of family) {
+    const there = await call<{ total: number }>(
+      'kiran',
+      'GET',
+      `/register?q=${encodeURIComponent(line.ref)}`,
+    );
+    if (there.total > 0) continue;
+    await call('kiran', 'POST', '/register', {
+      direction: 'inward',
+      businessId: BUSINESS.family.id,
+      entryDate: india(-1),
+      party: line.party,
+      subject: line.subject,
+      mode: 'post',
+      theirRef: line.ref,
+      dueDate: india(line.due),
+    });
+  }
+  void matters;
+  return `Also, added where missing: email addresses, letterheads, the AI app, ${mails} new mails in the practice mailbox, ${old} new old files in Legacy, and Kiran's Family week.`;
 }
 
 run(main);

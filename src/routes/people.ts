@@ -85,6 +85,19 @@ const showPerson = (row: PersonRow & { department_name?: string | null }) => ({
   leftAt: row.left_at?.toISOString() ?? null,
 });
 
+function changedFields<T extends Record<string, unknown>>(
+  before: T,
+  after: T,
+): { before: Partial<T>; after: Partial<T> } {
+  const out = { before: {} as Partial<T>, after: {} as Partial<T> };
+  for (const key of Object.keys(after) as (keyof T)[]) {
+    if (before[key] === after[key]) continue;
+    out.before[key] = before[key];
+    out.after[key] = after[key];
+  }
+  return out;
+}
+
 function emailTaken(err: unknown): boolean {
   return (
     typeof err === 'object' &&
@@ -322,14 +335,11 @@ export const PEOPLE_ROUTES: RouteDefinition[] = [
         place: office,
         recordType: 'person',
         recordId: before.id,
-        change: {
-          before: {
-            name: before.display_name,
-            email: before.email,
-            departmentId: before.department_id,
-          },
-          after: { name: done.display_name, email: done.email, departmentId: done.department_id },
-        },
+        // Only what changed: a field left as it was is no line of the history.
+        change: changedFields(
+          { name: before.display_name, email: before.email, departmentId: before.department_id },
+          { name: done.display_name, email: done.email, departmentId: done.department_id },
+        ),
       });
       return { status: 200, body: showPerson(done) };
     },
