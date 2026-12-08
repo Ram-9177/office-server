@@ -94,6 +94,32 @@ const LINK_NOT_RIGHT = {
 const resets = (tx: Knex.Transaction) => tx.withSchema('office').table('password_resets');
 
 type Answer = { status: number; body: unknown };
+
+/**
+ * The login a person typed: by its login name, or by the email on their record (Sri, 8 Dec 2026:
+ * "login through the mail and password"). The email is matched whatever its capitals; the login row is
+ * locked either way.
+ */
+async function findLogin(
+  tx: Knex.Transaction,
+  office: Office,
+  typed: string,
+): Promise<LoginRow | undefined> {
+  const byName = await logins(tx)
+    .where({ campus_id: office.campusId, login: plainLogin(typed) })
+    .forUpdate()
+    .first<LoginRow | undefined>();
+  if (byName !== undefined || !typed.includes('@')) return byName;
+  const owner = await people(tx)
+    .where({ campus_id: office.campusId })
+    .whereRaw('lower(email) = lower(?)', [typed.trim()])
+    .first<{ id: string } | undefined>('id');
+  if (owner === undefined) return undefined;
+  return logins(tx)
+    .where({ campus_id: office.campusId, user_id: owner.id })
+    .forUpdate()
+    .first<LoginRow | undefined>();
+}
 const say = (res: Response, answer: Answer) => res.status(answer.status).json(answer.body);
 
 export function signInRouter(
@@ -116,10 +142,7 @@ export function signInRouter(
     given: z.infer<typeof sent>,
     at: Date,
   ): Promise<{ row: LoginRow; step: number | null } | Answer> {
-    const row = await logins(tx)
-      .where({ campus_id: office.campusId, login: plainLogin(given.login) })
-      .forUpdate()
-      .first<LoginRow | undefined>();
+    const row = await findLogin(tx, office, given.login);
     // The password is always checked, so that every "no" takes as long as every other.
     const right = await passwordMatches(given.password, row?.password_hash ?? (await NOBODY));
     const no = async (reason: string, wrongTry: boolean): Promise<Answer> => {
@@ -293,10 +316,7 @@ export function signInRouter(
                   said: `If that login has an email address, a link to choose a new password is on its way. It works once, for ${minutes} minutes.`,
                 },
               };
-              const row = await logins(tx)
-                .where({ campus_id: office.campusId, login: plainLogin(given.login) })
-                .forUpdate()
-                .first<LoginRow | undefined>();
+              const row = await findLogin(tx, office, given.login);
               const where = officeUrl();
               if (row === undefined || row.off_at !== null || where === undefined) {
                 await logSignIn(tx, office, row?.id ?? null, at, false, 'reset_not_sent');

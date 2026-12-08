@@ -239,3 +239,38 @@ describe('forgot your password', () => {
     expect(mails.length - sent).toBe(3);
   });
 });
+
+describe('signing in with an email address', () => {
+  it('the email on the person’s record works in place of the login name, in any case', async () => {
+    // Lalitha was added above with lalitha@office.example and a mailed first password.
+    const password = /First password: (\S+)/.exec(
+      mails.filter((m) => m.to === 'lalitha@office.example').pop()?.body ?? '',
+    )?.[1];
+    const first = await post('/signin/first', {
+      login: 'Lalitha@Office.Example',
+      password,
+      newPassword: 'a long walk by the river',
+    });
+    expect(first.status).toBe(200);
+    expect(
+      (
+        await post('/signin', {
+          login: 'lalitha@office.example',
+          password: 'a long walk by the river',
+        })
+      ).status,
+    ).toBe(200);
+    // A wrong password by email gets the same answer as any other wrong try.
+    expect(
+      no(await post('/signin', { login: 'lalitha@office.example', password: 'nope' }))[1],
+    ).toBe('NOT_RIGHT');
+  });
+
+  it('"Forgot your password?" takes the email too', async () => {
+    const sent = mails.length;
+    later(3 * 24 * 60);
+    await post('/signin/forgot', { login: 'lalitha@office.example' });
+    expect(mails.length).toBe(sent + 1);
+    expect(lastMail()?.to).toBe('lalitha@office.example');
+  });
+});
