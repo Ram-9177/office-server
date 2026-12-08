@@ -192,12 +192,9 @@ describe('printing any stamped copy with a code (law 7)', () => {
     ).toEqual([409, 'WITHDRAWN']);
   });
 
-  it('only staff and records owner may print; admin and chairman cannot; limited Business is hidden', async () => {
+  it('everyone but the admin may print (Sri, 6 Dec); limited Business is hidden', async () => {
     expect(
       no(await as(PERSON.msFarah).post(`/revisions/${rev2Id}/print`, { reason: REASON }))[0],
-    ).toBe(403);
-    expect(
-      no(await as(PERSON.drIyer).post(`/revisions/${rev2Id}/print`, { reason: REASON }))[0],
     ).toBe(403);
     expect(
       no(await as(PERSON.babu).post(`/revisions/${limitedRevId}/print`, { reason: REASON }))[0],
@@ -357,14 +354,11 @@ describe('QR code lookup and scanning back through the Inbox', () => {
       ).slice(0, 2),
     ).toEqual([400, 'NO_CODE_FOUND']);
 
-    // Admin and Chairman cannot attach scans; limited Business prints cannot be attached by Babu.
+    // The admin cannot attach scans; limited Business prints cannot be attached by Babu.
     expect(
       no(
         await as(PERSON.msFarah).post(`/inbox/${plain.id}/attach-scan`, { handChanges: false }),
       )[0],
-    ).toBe(403);
-    expect(
-      no(await as(PERSON.drIyer).post(`/inbox/${plain.id}/attach-scan`, { handChanges: false }))[0],
     ).toBe(403);
 
     const limitedPrint = (

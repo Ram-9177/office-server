@@ -61,9 +61,9 @@ describe('GET /history: the record of every act', () => {
     expect((await as(PERSON.anand).get('/history?recordType=Business%20X')).status).toBe(400);
   });
 
-  it('office staff and the Chairman do not read it; nor does anyone from another office', async () => {
-    expect(no(await as(PERSON.babu).get('/history'))[0]).toBe(403);
-    expect(no(await as(PERSON.drIyer).get('/history'))[0]).toBe(403);
+  it('someone with no role does not read it (everyone else does, since 6 Dec); nor does anyone from another office', async () => {
+    expect(no(await as(PERSON.anil).get('/history'))[0]).toBe(403);
+    expect((await as(PERSON.babu).get('/history')).status).toBe(200);
     expect((await seen(PERSON.ravi)).total).toBe(0);
   });
 

@@ -1,12 +1,13 @@
 import { z } from 'zod';
 import { input, paged } from '../http/input';
-import { route, type RouteDefinition } from '../http/route';
+import { route, type RouteAccess, type RouteDefinition } from '../http/route';
 import {
   BUSINESS_KINDS,
   businesses,
   changeBusiness,
   createBusiness,
   findBusiness,
+  noSuchBusiness,
   officeAsAWhole,
   placeOfBusiness,
   setBusinessState,
@@ -15,15 +16,41 @@ import {
   type BusinessRow,
 } from '../services/businesses';
 import { pageOf, withinReach } from '../services/reach';
+import { Refusal } from '../http/errors';
 
 /**
  * Businesses: the first of the two levels every paper is filed under (the plan, "Businesses and Matters").
  *
- * Creating one is a controlled step, so the list stays short: only the keepers of the list (the records
- * owner and the admin) create, rename, limit, close and reopen. They do it for the office as a whole,
- * so they see every Business's name, the limited ones too; what is filed under a limited Business
- * still opens only for the people named.
+ * Since 6 Dec (Sri) everyone except the admin may create, rename, close and reopen a Business. Who a
+ * Business is open to is a right, and rights are the admin's: only the admin limits a Business or opens it
+ * to the whole office, and only the admin sees the names of limited Businesses she is not named for.
+ * To anyone else a limited Business they are not named for is "no such Business".
  */
+type Access = Pick<RouteAccess, 'may'>;
+const mayLimit = (access: Access, campusId: string) =>
+  access.may('office.business.limit', officeAsAWhole(campusId));
+const refuseLimit = () =>
+  new Refusal(
+    403,
+    'ONLY_THE_ADMIN_LIMITS',
+    'Only the admin limits a Business to named people, or opens one to the whole office. Ask the admin.',
+  );
+/** A Business this person may change: a limited one only if they are named for it, or are the admin. */
+const managed = async (
+  tx: Parameters<typeof findBusiness>[0],
+  id: string,
+  access: Access,
+  campusId: string,
+) => {
+  const found = await findBusiness(tx, id);
+  if (
+    found.limited &&
+    !mayLimit(access, campusId) &&
+    !access.may('office.business.view', placeOfBusiness(found))
+  )
+    throw noSuchBusiness();
+  return found;
+};
 const name = z
   .string({ error: 'Give the Business a name.' })
   .transform(tidy)
@@ -70,7 +97,7 @@ export const BUSINESS_ROUTES: RouteDefinition[] = [
     async work({ tx, user, query, access }) {
       const reach = access.reachIn(user.campusId);
       // The keepers of the list see every name. Everyone else sees only the Businesses within reach.
-      const keeper = access.may('office.business.manage', officeAsAWhole(user.campusId));
+      const keeper = mayLimit(access, user.campusId);
       const visible = businesses(tx)
         .where('campus_id', user.campusId)
         .modify((q) => {
@@ -111,6 +138,7 @@ export const BUSINESS_ROUTES: RouteDefinition[] = [
     async work({ tx, user, body, access, record }) {
       const office = officeAsAWhole(user.campusId);
       access.requireAt(office);
+      if (body.limited && !mayLimit(access, user.campusId)) throw refuseLimit();
 
       const { business, generalMatterId } = await createBusiness(tx, {
         orgId: user.orgId,
@@ -168,7 +196,13 @@ export const BUSINESS_ROUTES: RouteDefinition[] = [
     async work({ tx, user, params, body, access, record, unchanged }) {
       const office = officeAsAWhole(user.campusId);
       access.requireAt(office);
-      const found = await findBusiness(tx, params.id);
+      const found = await managed(tx, params.id, access, user.campusId);
+      if (
+        body.limited !== undefined &&
+        body.limited !== found.limited &&
+        !mayLimit(access, user.campusId)
+      )
+        throw refuseLimit();
 
       const mayEnter = (row: BusinessRow) =>
         access.may('office.business.view', placeOfBusiness(row));
@@ -200,7 +234,7 @@ export const BUSINESS_ROUTES: RouteDefinition[] = [
     async work({ tx, user, now, params, body, access, record, unchanged }) {
       const office = officeAsAWhole(user.campusId);
       access.requireAt(office);
-      const found = await findBusiness(tx, params.id);
+      const found = await managed(tx, params.id, access, user.campusId);
 
       const closed = await setBusinessState(tx, found, {
         state: 'closed',
@@ -238,7 +272,7 @@ export const BUSINESS_ROUTES: RouteDefinition[] = [
     async work({ tx, user, params, access, record, unchanged }) {
       const office = officeAsAWhole(user.campusId);
       access.requireAt(office);
-      const found = await findBusiness(tx, params.id);
+      const found = await managed(tx, params.id, access, user.campusId);
 
       const opened = await setBusinessState(tx, found, { state: 'open' });
       if (opened === undefined) {

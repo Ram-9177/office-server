@@ -199,10 +199,10 @@ describe('improving the whole paper with one click', () => {
 describe('letterheads and the download', () => {
   let headId: string;
 
-  it('the records owner adds a Word letterhead; staff may not', async () => {
+  it('the records owner adds a Word letterhead; someone with no role may not', async () => {
     const { makeZip } = await import('../../src/text/zip');
     const file = makeZip(LETTERHEAD);
-    expect(no(await as(PERSON.babu).upload('/letterheads?name=Trust&file=t.docx', file))[0]).toBe(
+    expect(no(await as(PERSON.anil).upload('/letterheads?name=Trust&file=t.docx', file))[0]).toBe(
       403,
     );
     const res = await as(PERSON.anand).upload(

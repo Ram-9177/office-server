@@ -1,6 +1,6 @@
 {
   "name": "office-server",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "The API of the UOS Office module",
   "engines": {
@@ -28,7 +28,9 @@
     "load:year": "ts-node scripts/load/year.ts",
     "staging:seed": "ts-node scripts/admin/staging-seed.ts",
     "build": "tsc -p tsconfig.build.json",
-    "start": "node dist/index.js"
+    "start": "node dist/index.js",
+    "staging:story": "ts-node scripts/admin/staging-story.ts",
+    "staging:more": "ts-node scripts/admin/staging-story.ts --rest-only"
   },
   "dependencies": {
     "dotenv": "^18.0.10",
@@ -63,5 +65,10 @@
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.74.0",
     "vitest": "^4.1.12"
+  },
+  "overrides": {
+    "nodemon": {
+      "minimatch": "^11.0.10"
+    }
   }
 }

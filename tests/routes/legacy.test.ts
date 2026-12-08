@@ -116,10 +116,10 @@ describe('pass 1: old folders are copied into Legacy, and listed as they are', (
     });
   }, 120_000);
 
-  it('only the records owner brings old files in and sees the list', async () => {
-    expect((await look(PERSON.babu)).status).toBe(403);
-    expect((await as(PERSON.babu).get('/legacy')).status).toBe(403);
-    expect((await as(PERSON.drIyer).get('/legacy')).status).toBe(403);
+  it('everyone but the admin brings old files in and sees the list (Sri, 6 Dec)', async () => {
+    expect((await look(PERSON.anil)).status).toBe(403);
+    expect((await as(PERSON.anil).get('/legacy')).status).toBe(403);
+    expect((await as(PERSON.babu).get('/legacy')).status).toBe(200);
     expect((await as(PERSON.msFarah).get('/legacy')).status).toBe(403);
   });
 });
@@ -248,6 +248,6 @@ describe('twins: exactly the same file twice', () => {
     const forAnand = JSON.stringify((await as(PERSON.anand).get('/twins')).body);
     expect(forAnand).not.toContain('Secret terms');
     expect(forAnand).not.toContain('Secret copy');
-    expect((await as(PERSON.babu).get('/twins')).status).toBe(403);
+    expect((await as(PERSON.anil).get('/twins')).status).toBe(403);
   });
 });

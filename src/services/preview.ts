@@ -214,10 +214,11 @@ export async function previewOf(
     // Removed paragraphs shown earlier stay where they were, after the paragraph that stood before them.
     entries = carryRemoved(entries, next, showRemoved);
   }
-  if (options.since !== undefined) {
-    // What was already there at the version picked reads as plain text: only what came after is marked.
+  if (sinceVersion !== null) {
+    // What was already there at the version picked, or in the current Final, reads as plain text: only
+    // what came after is marked. The tags still say who brought each part in.
     for (const each of entries) {
-      if (each.status !== 'removed' && each.by.version <= options.since) {
+      if (each.status !== 'removed' && each.by.version <= sinceVersion) {
         each.status = 'same';
         each.runs = [{ text: each.text, change: 'same' }];
       }

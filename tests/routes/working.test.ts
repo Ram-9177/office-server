@@ -146,8 +146,8 @@ describe('working is pencil: one living file, and every save a new version of it
     expect(no(await press(record, 'revision', 'As received'))[1]).toBe('NOT_A_WORKING_PAPER');
   });
 
-  it('the admin and the Chairman save nothing; nor does someone named for another Business', async () => {
-    for (const person of [PERSON.msFarah, PERSON.drIyer, PERSON.kiran]) {
+  it('the admin saves nothing; nor does someone named for another Business', async () => {
+    for (const person of [PERSON.msFarah, PERSON.kiran]) {
       expect((await save(dpr, 'not theirs', person)).status, person.name).toBe(403);
       expect((await press(dpr, 'revision', 'Not theirs', {}, person)).status, person.name).toBe(
         403,
@@ -419,30 +419,27 @@ describe('a clean copy for outside, and the copy kept inside', () => {
       'NOT_CURRENT',
       'This is not the current final. Send Rev 5 instead.',
     ]);
-    expect((await as(PERSON.drIyer).post(`/revisions/${seen.revisions[0]?.id}/copy`)).status).toBe(
+    // The admin does not read papers, so she sends none.
+    expect((await as(PERSON.msFarah).post(`/revisions/${seen.revisions[0]?.id}/copy`)).status).toBe(
       403,
     );
   });
 });
 
 describe('withdrawing a stamped copy', () => {
-  it('needs a reason; only whoever stamped it or the records owner may', async () => {
+  it('needs a reason; anyone but the admin may (Sri, 6 Dec)', async () => {
     const [current] = (await card(dpr)).revisions;
 
     expect(
       no(await as(PERSON.babu).post(`/revisions/${current?.id}/withdraw`, { reason: '' }))[2],
     ).toBe('Say in a few words why this stamped copy is being withdrawn.');
     expect(
-      no(
-        await as(PERSON.suresh).post(`/revisions/${current?.id}/withdraw`, {
+      (
+        await as(PERSON.msFarah).post(`/revisions/${current?.id}/withdraw`, {
           reason: 'Not mine to pull',
-        }),
-      ),
-    ).toEqual([
-      403,
-      'NOT_YOURS',
-      'You did not stamp this copy. The person who did or the records owner can withdraw it.',
-    ]);
+        })
+      ).status,
+    ).toBe(403);
   });
 
   it('the current final falls back to the one before; the withdrawn copy stays in Records, marked; its number is never used again', async () => {
@@ -586,7 +583,7 @@ describe('the tags of a paper', () => {
     expect((await as(PERSON.anand).get(`/history?recordId=${paper}`)).body).toMatchObject({
       total: 3,
     });
-    expect((await as(PERSON.drIyer).patch(`/documents/${paper}`, { party: 'Me' })).status).toBe(
+    expect((await as(PERSON.msFarah).patch(`/documents/${paper}`, { party: 'Me' })).status).toBe(
       403,
     );
   });
@@ -600,12 +597,9 @@ describe('deleting a draft', () => {
     });
 
     expect(
-      no(await as(PERSON.suresh).post(`/documents/${paper}/remove`, { reason: 'Not needed' })),
-    ).toEqual([
-      403,
-      'NOT_YOURS',
-      'This draft is not yours. The person who filed it or the records owner can delete it.',
-    ]);
+      (await as(PERSON.msFarah).post(`/documents/${paper}/remove`, { reason: 'Not needed' }))
+        .status,
+    ).toBe(403);
     expect((await as(PERSON.babu).post(`/documents/${paper}/remove`, { reason: '' })).status).toBe(
       400,
     );
