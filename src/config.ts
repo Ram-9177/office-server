@@ -15,6 +15,7 @@ export const SERVER_ENV_NAMES = [
   'VAULT',
   'VAULT_DIR',
   'OFFICE_STAGE',
+  'OFFICE_URL',
   'SIGNIN_PRIVATE_KEY_PATH',
   'OFFICE_ORG_ID',
   'OFFICE_CAMPUS_ID',
@@ -125,6 +126,8 @@ export interface Config {
   signIn?: SignInSettings;
   /** Seals what an admin pastes in Admin → Connections. Never leaves the server. */
   settingsKey: Secret;
+  /** The office's own https address (`OFFICE_URL`), for links the app mails. */
+  officeUrl?: string;
   /** Opens the first-visit setup page. Without it, the office cannot be set up from the app. */
   setupToken?: Secret;
 }
@@ -415,6 +418,13 @@ export function loadConfig(env: Env): Config {
   if (keyFrom(rawKey) === undefined) {
     reader.problems.push('SETTINGS_KEY must be 32 bytes in base64 (openssl rand -base64 32).');
   }
+  // The office's own address, for links the app mails (8 Dec): https only, a site and nothing else.
+  const officeUrl = reader.read('OFFICE_URL');
+  if (officeUrl !== undefined && !/^https:\/\/[a-z0-9.-]+(:\d+)?\/?$/i.test(officeUrl)) {
+    reader.problems.push(
+      'OFFICE_URL must be the office’s own https address and nothing more, like https://office.smru.edu.in',
+    );
+  }
   const setupToken = reader.read('SETUP_TOKEN');
   if (setupToken !== undefined && setupToken.length < 32) {
     reader.problems.push('SETUP_TOKEN must be at least 32 letters long (openssl rand -hex 24).');
@@ -430,6 +440,7 @@ export function loadConfig(env: Env): Config {
     ai,
     ...(signIn === undefined ? {} : { signIn }),
     settingsKey: new Secret(rawKey),
+    ...(officeUrl === undefined ? {} : { officeUrl }),
     ...(setupToken === undefined ? {} : { setupToken: new Secret(setupToken) }),
   };
 }

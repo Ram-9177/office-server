@@ -18,6 +18,7 @@ import type { Knex } from 'knex';
 import { systemClock } from './clock';
 import { keyFrom } from './connections/seal';
 import { useSealingKey } from './connections/store';
+import { useOfficeUrl } from './signin/address';
 import { connectedVaults } from './connections/vault';
 import { instanceReader } from './setup/instance';
 import { startTick } from './tick';
@@ -72,6 +73,7 @@ function main(): void {
     if (sealingKey === undefined)
       throw new ConfigError(['SETTINGS_KEY must be 32 bytes in base64.']);
     useSealingKey(sealingKey);
+    useOfficeUrl(config.officeUrl);
     // No connection is opened here: the first request that needs the database opens one.
     const db = connectAsApp(config.db);
     const instance = instanceReader(db);

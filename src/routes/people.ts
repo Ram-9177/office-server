@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { OFFICE_CATALOGUE } from '../access';
 import { Refusal } from '../http/errors';
+import { mailLogin } from '../signin/mail-login';
 import { input } from '../http/input';
 import { route, type RouteDefinition } from '../http/route';
 import { officeAsAWhole } from '../services/businesses';
@@ -203,6 +204,7 @@ export const PEOPLE_ROUTES: RouteDefinition[] = [
         email: email.nullable().default(null),
         departmentId: input.id('Pick a department from the list.').nullable().default(null),
         login: loginName.nullable().default(null),
+        mail: z.boolean().optional(),
         roles: z.array(roleWanted).max(20, { error: 'Give at most 20 roles at once.' }).default([]),
       }),
     },
@@ -253,6 +255,31 @@ export const PEOPLE_ROUTES: RouteDefinition[] = [
       });
       const login =
         body.login === null ? undefined : await giveLogin(tx, user, now, record, made, body.login);
+      // Sent to the new person's email when the admin asks (8 Dec); otherwise shown once, as before.
+      const shownLogin = async (
+        given: NonNullable<typeof login>,
+        personName: string,
+      ): Promise<Record<string, unknown>> => {
+        const shown = showLogin({ ...given.row, person_name: personName }, now);
+        if (body.mail !== true) return { ...shown, temporaryPassword: given.temporaryPassword };
+        const out = await mailLogin(
+          tx,
+          user.campusId,
+          given.row.user_id,
+          given.row.login,
+          given.temporaryPassword,
+          false,
+        );
+        if (out.mailedTo === null)
+          return { ...shown, ...out, temporaryPassword: given.temporaryPassword };
+        await record({
+          place: office,
+          recordType: 'login',
+          recordId: given.row.id,
+          change: { mailedTo: out.mailedTo },
+        });
+        return { ...shown, mailedTo: out.mailedTo };
+      };
       const given = [];
       for (const each of body.roles) {
         const role = await giveRole(tx, user, now, record, made, asWanted(each));
@@ -262,14 +289,7 @@ export const PEOPLE_ROUTES: RouteDefinition[] = [
         status: 201,
         body: {
           ...showPerson(made),
-          login:
-            login === undefined
-              ? null
-              : {
-                  ...showLogin({ ...login.row, person_name: made.display_name }, now),
-                  // Shown this once. Hand it over in person; it must be changed at the first sign-in.
-                  temporaryPassword: login.temporaryPassword,
-                },
+          login: login === undefined ? null : await shownLogin(login, made.display_name),
           roles: given,
         },
       };

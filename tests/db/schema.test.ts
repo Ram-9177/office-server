@@ -118,6 +118,8 @@ describe('where things live', () => {
         'voice_notes',
         // Each time a person used the AI, for the budget (Batch 21).
         'ai_uses',
+        // The fingerprints of mailed "choose a new password" links (8 Dec).
+        'password_resets',
       ].sort(),
     );
   });
