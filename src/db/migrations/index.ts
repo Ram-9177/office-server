@@ -27,6 +27,7 @@ import * as mailAccounts from './20261206090000_mail_accounts';
 import * as viewsAndVoice from './20261206120000_views_and_voice';
 import * as security from './20261206150000_security';
 import * as passwordResets from './20261208120000_password_resets';
+import * as mobile from './20261208140000_mobile';
 
 export interface OfficeMigration {
   /** The file's name without `.ts`: a date, a time, then what it does. Knex records it and runs in this order. */
@@ -73,6 +74,7 @@ export const MIGRATIONS: readonly OfficeMigration[] = [
   { name: '20261206120000_views_and_voice', ...viewsAndVoice },
   { name: '20261206150000_security', ...security },
   { name: '20261208120000_password_resets', ...passwordResets },
+  { name: '20261208140000_mobile', ...mobile },
 ];
 
 /** How Knex is given the list above. */

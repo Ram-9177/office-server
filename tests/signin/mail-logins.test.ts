@@ -274,3 +274,48 @@ describe('signing in with an email address', () => {
     expect(lastMail()?.to).toBe('lalitha@office.example');
   });
 });
+
+describe('the admin adds a person with a name, an email and a mobile; the rest goes by mail', () => {
+  it('the login is made with the email as its name, the first password is mailed, and the email signs in', async () => {
+    const res = await as(PERSON.msFarah).post('/people', {
+      name: 'Padma',
+      email: 'Padma@Office.Example',
+      mobile: '+91 98480 12345',
+    });
+    expect(res.status).toBe(201);
+    const made = res.body as {
+      mobile: string;
+      login: { login: string; mailedTo: string; temporaryPassword?: string };
+    };
+    expect(made.mobile).toBe('+91 98480 12345');
+    expect(made.login).toMatchObject({
+      login: 'padma@office.example',
+      mailedTo: 'padma@office.example',
+    });
+    expect(made.login.temporaryPassword).toBeUndefined();
+    const password = /First password: (\S+)/.exec(lastMail()?.body ?? '')?.[1];
+    expect(lastMail()?.body).toContain('Login name: padma@office.example');
+    const first = await post('/signin/first', {
+      login: 'padma@office.example',
+      password,
+      newPassword: 'mangoes in the summer',
+    });
+    expect(first.status).toBe(200);
+  });
+
+  it('a mobile is checked, and kept on the person; with no email nothing is made but the person', async () => {
+    const bad = await as(PERSON.msFarah).post('/people', {
+      name: 'Ravi',
+      email: 'ravi@office.example',
+      mobile: 'call me',
+    });
+    expect(no(bad)).toEqual([
+      400,
+      'INVALID_INPUT',
+      'Type a mobile number of 10 to 15 digits, like +91 98480 12345.',
+    ]);
+    const res = await as(PERSON.msFarah).post('/people', { name: 'Ravi', mobile: '9848012345' });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ mobile: '9848012345', login: null });
+  });
+});
