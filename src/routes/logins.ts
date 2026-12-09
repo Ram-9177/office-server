@@ -6,6 +6,7 @@ import { route, type RouteDefinition } from '../http/route';
 import { generateQrSvg } from '../paper/qr';
 import { officeAsAWhole } from '../services/businesses';
 import { giveLogin, personOf } from '../services/people';
+import { mailLogin as mailed } from '../signin/mail-login';
 import { pageOf } from '../services/reach';
 import { logins, plainLogin, showLogin, type LoginRow } from '../signin/logins';
 import {
@@ -101,6 +102,7 @@ export const LOGIN_ROUTES: RouteDefinition[] = [
       body: z.strictObject({
         userId: input.id('Pick the person from the list.'),
         login: loginName,
+        mail: z.boolean().optional(),
       }),
     },
     async work({ tx, user, now, body, access, record }) {
@@ -109,10 +111,34 @@ export const LOGIN_ROUTES: RouteDefinition[] = [
       const person = await personOf(tx, user.campusId, body.userId);
       const given = await giveLogin(tx, user, now, record, person, body.login);
       const made = given.row;
+      const shown = showLogin({ ...made, person_name: person.display_name }, now);
+      if (body.mail === true) {
+        const out = await mailed(
+          tx,
+          user.campusId,
+          person.id,
+          made.login,
+          given.temporaryPassword,
+          false,
+        );
+        if (out.mailedTo !== null) {
+          await record({
+            place,
+            recordType: 'login',
+            recordId: made.id,
+            change: { mailedTo: out.mailedTo },
+          });
+          return { status: 201, body: { ...shown, mailedTo: out.mailedTo } };
+        }
+        return {
+          status: 201,
+          body: { ...shown, ...out, temporaryPassword: given.temporaryPassword },
+        };
+      }
       return {
         status: 201,
         body: {
-          ...showLogin({ ...made, person_name: person.display_name }, now),
+          ...shown,
           // Shown this once. Hand it over in person; it must be changed at the first sign-in.
           temporaryPassword: given.temporaryPassword,
         },
@@ -129,6 +155,7 @@ export const LOGIN_ROUTES: RouteDefinition[] = [
       params: z.object({ id: input.id() }),
       body: z.strictObject({
         authenticator: z.boolean({ error: 'Say whether the authenticator is reset too.' }),
+        mail: z.boolean().optional(),
       }),
     },
     async work({ tx, user, now, params, body, access, record }) {
@@ -167,6 +194,19 @@ export const LOGIN_ROUTES: RouteDefinition[] = [
         recordId: row.id,
         change: { reset: true, authenticatorReset: body.authenticator },
       });
+      if (body.mail === true) {
+        const out = await mailed(tx, user.campusId, row.user_id, row.login, given, true);
+        if (out.mailedTo !== null) {
+          await record({
+            place,
+            recordType: 'login',
+            recordId: row.id,
+            change: { mailedTo: out.mailedTo },
+          });
+          return { status: 200, body: { ...showLogin(done, now), mailedTo: out.mailedTo } };
+        }
+        return { status: 200, body: { ...showLogin(done, now), ...out, temporaryPassword: given } };
+      }
       return { status: 200, body: { ...showLogin(done, now), temporaryPassword: given } };
     },
   }),
