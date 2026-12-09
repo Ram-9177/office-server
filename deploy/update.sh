@@ -19,6 +19,9 @@ for repo in office-server office-ui; do
   cd "$base/$repo" && as git fetch --tags --prune origin && as git checkout --quiet "$ref"
 done
 cd "$base/office-server" && as npm ci && as npm run build && as npm run db:migrate
+# Both: the office's own address, for the links the app mails (8 Dec: logins and "forgot password").
+as grep -q '^OFFICE_URL=.' "$base/office-server/.env" ||
+  echo "OFFICE_URL=https://$host" | as tee -a "$base/office-server/.env" >/dev/null
 # Staging always says so in its .env: the seed and the stand-in vault are allowed only there (7 Dec:
 # a staging set up before first-install.sh wrote this line could not be seeded, and would not restart).
 if [ "$env" = staging ]; then

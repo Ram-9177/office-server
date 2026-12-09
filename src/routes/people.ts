@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { OFFICE_CATALOGUE } from '../access';
 import { Refusal } from '../http/errors';
+import { mailLogin } from '../signin/mail-login';
 import { input } from '../http/input';
 import { route, type RouteDefinition } from '../http/route';
 import { officeAsAWhole } from '../services/businesses';
@@ -35,6 +36,14 @@ const email = z
   .toLowerCase()
   .max(200)
   .regex(/^[^@\s]+@[^@\s]+$/, { error: 'Type an email address like meena@office.in.' });
+const mobile = z
+  .string()
+  .trim()
+  .refine(
+    (typed) =>
+      /^\+?[0-9][0-9 -]{8,20}$/.test(typed) && /^\d{10,15}$/.test(typed.replace(/\D/g, '')),
+    { error: 'Type a mobile number of 10 to 15 digits, like +91 98480 12345.' },
+  );
 const loginName = z
   .string({ error: 'Type the login name.' })
   .transform(plainLogin)
@@ -78,6 +87,7 @@ const showPerson = (row: PersonRow & { department_name?: string | null }) => ({
   id: row.id,
   name: row.display_name,
   email: row.email,
+  mobile: row.mobile,
   department:
     row.department_id === null
       ? null
@@ -201,8 +211,10 @@ export const PEOPLE_ROUTES: RouteDefinition[] = [
       body: z.strictObject({
         name,
         email: email.nullable().default(null),
+        mobile: mobile.nullable().default(null),
         departmentId: input.id('Pick a department from the list.').nullable().default(null),
         login: loginName.nullable().default(null),
+        mail: z.boolean().optional(),
         roles: z.array(roleWanted).max(20, { error: 'Give at most 20 roles at once.' }).default([]),
       }),
     },
@@ -227,6 +239,7 @@ export const PEOPLE_ROUTES: RouteDefinition[] = [
             department_id: body.departmentId,
             display_name: body.name,
             email: body.email,
+            mobile: body.mobile,
           })
           .returning<PersonRow[]>([
             'id',
@@ -234,6 +247,7 @@ export const PEOPLE_ROUTES: RouteDefinition[] = [
             'department_id',
             'display_name',
             'email',
+            'mobile',
             'left_at',
           ]);
       } catch (err) {
@@ -248,11 +262,60 @@ export const PEOPLE_ROUTES: RouteDefinition[] = [
         recordType: 'person',
         recordId: made.id,
         change: {
-          after: { name: made.display_name, email: made.email, departmentId: made.department_id },
+          after: {
+            name: made.display_name,
+            email: made.email,
+            mobile: made.mobile,
+            departmentId: made.department_id,
+          },
         },
       });
+      // Sri, 8 Dec: with an email and no login name, the email is the login name and the first
+      // password goes to it; the admin types only the name, the email and the mobile.
+      const loginWanted =
+        body.login ?? (body.email !== null && body.mail !== false ? body.email : null);
+      if (
+        loginWanted !== null &&
+        body.login === null &&
+        !/^[a-z0-9][a-z0-9._@-]{2,79}$/.test(loginWanted)
+      ) {
+        throw new Refusal(
+          400,
+          'INVALID_INPUT',
+          'This email cannot be a login name. Type a login name for them, like lakshmi.',
+        );
+      }
       const login =
-        body.login === null ? undefined : await giveLogin(tx, user, now, record, made, body.login);
+        loginWanted === null
+          ? undefined
+          : await giveLogin(tx, user, now, record, made, loginWanted);
+      // Sent to the new person's email when the admin asks (8 Dec); otherwise shown once, as before.
+      const shownLogin = async (
+        given: NonNullable<typeof login>,
+        personName: string,
+      ): Promise<Record<string, unknown>> => {
+        const shown = showLogin({ ...given.row, person_name: personName }, now);
+        // Mailed by default when there is an address (8 Dec); `mail: false` shows it instead.
+        if (body.mail === false || made.email === null)
+          return { ...shown, temporaryPassword: given.temporaryPassword };
+        const out = await mailLogin(
+          tx,
+          user.campusId,
+          given.row.user_id,
+          given.row.login,
+          given.temporaryPassword,
+          false,
+        );
+        if (out.mailedTo === null)
+          return { ...shown, ...out, temporaryPassword: given.temporaryPassword };
+        await record({
+          place: office,
+          recordType: 'login',
+          recordId: given.row.id,
+          change: { mailedTo: out.mailedTo },
+        });
+        return { ...shown, mailedTo: out.mailedTo };
+      };
       const given = [];
       for (const each of body.roles) {
         const role = await giveRole(tx, user, now, record, made, asWanted(each));
@@ -262,14 +325,7 @@ export const PEOPLE_ROUTES: RouteDefinition[] = [
         status: 201,
         body: {
           ...showPerson(made),
-          login:
-            login === undefined
-              ? null
-              : {
-                  ...showLogin({ ...login.row, person_name: made.display_name }, now),
-                  // Shown this once. Hand it over in person; it must be changed at the first sign-in.
-                  temporaryPassword: login.temporaryPassword,
-                },
+          login: login === undefined ? null : await shownLogin(login, made.display_name),
           roles: given,
         },
       };
@@ -287,6 +343,7 @@ export const PEOPLE_ROUTES: RouteDefinition[] = [
         .strictObject({
           name: name.optional(),
           email: email.nullable().optional(),
+          mobile: mobile.nullable().optional(),
           departmentId: input.id('Pick a department from the list.').nullable().optional(),
         })
         .refine((b) => Object.keys(b).length > 0, { error: 'Change at least one thing.' }),
@@ -301,6 +358,7 @@ export const PEOPLE_ROUTES: RouteDefinition[] = [
       const after = {
         display_name: body.name ?? before.display_name,
         email: body.email === undefined ? before.email : body.email,
+        mobile: body.mobile === undefined ? before.mobile : body.mobile,
         department_id: body.departmentId === undefined ? before.department_id : body.departmentId,
       };
       if (
@@ -322,6 +380,7 @@ export const PEOPLE_ROUTES: RouteDefinition[] = [
             'department_id',
             'display_name',
             'email',
+            'mobile',
             'left_at',
           ]);
       } catch (err) {
@@ -337,8 +396,18 @@ export const PEOPLE_ROUTES: RouteDefinition[] = [
         recordId: before.id,
         // Only what changed: a field left as it was is no line of the history.
         change: changedFields(
-          { name: before.display_name, email: before.email, departmentId: before.department_id },
-          { name: done.display_name, email: done.email, departmentId: done.department_id },
+          {
+            name: before.display_name,
+            email: before.email,
+            mobile: before.mobile,
+            departmentId: before.department_id,
+          },
+          {
+            name: done.display_name,
+            email: done.email,
+            mobile: done.mobile,
+            departmentId: done.department_id,
+          },
         ),
       });
       return { status: 200, body: showPerson(done) };
@@ -395,6 +464,7 @@ export const PEOPLE_ROUTES: RouteDefinition[] = [
           'department_id',
           'display_name',
           'email',
+          'mobile',
           'left_at',
         ]);
       if (done === undefined) throw new Error('The person was not changed.');
@@ -431,6 +501,7 @@ export const PEOPLE_ROUTES: RouteDefinition[] = [
           'department_id',
           'display_name',
           'email',
+          'mobile',
           'left_at',
         ]);
       if (done === undefined) throw new Error('The person was not changed.');

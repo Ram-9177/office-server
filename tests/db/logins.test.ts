@@ -220,6 +220,7 @@ describe("the copies of structure are read-only; people are the admin's while th
       'display_name',
       'email',
       'left_at',
+      'mobile',
       'updated_at',
     ]);
     expect((await columnsOf('shadow_campuses')).map((row) => row.column_name)).toEqual([

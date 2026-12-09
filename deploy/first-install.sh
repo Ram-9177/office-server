@@ -60,6 +60,7 @@ grep -q '^SETTINGS_KEY=.' "$envf" || echo "SETTINGS_KEY=$(openssl rand -base64 3
 grep -q '^SETUP_TOKEN=.' "$envf" || echo "SETUP_TOKEN=$(openssl rand -hex 24)" >> "$envf"
 # Batch 17: staging says so, so that "npm run staging:seed" can run there and never on live.
 if [ "$env" = staging ]; then grep -q '^OFFICE_STAGE=' "$envf" || echo "OFFICE_STAGE=staging" >> "$envf"; fi
+grep -q '^OFFICE_URL=.' "$envf" || echo "OFFICE_URL=https://$host" >> "$envf"
 # The locked off-machine copy (S3 with Object Lock), when the install is told the bucket:
 #   sudo BACKUP_BUCKET=smru-office-backups-<account> bash first-install.sh ...
 if [ -n "${BACKUP_BUCKET:-}" ] && ! grep -q '^BACKUP_S3=.' "$envf"; then

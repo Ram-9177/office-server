@@ -15,6 +15,13 @@ describe('deploy/update.sh', () => {
   });
 });
 
+describe('the office address', () => {
+  it('update.sh and first-install.sh write OFFICE_URL from the host, on live and staging (8 Dec)', () => {
+    expect(script).toContain('echo "OFFICE_URL=https://$host"');
+    expect(readFileSync('deploy/first-install.sh', 'utf8')).toContain('OFFICE_URL=https://$host');
+  });
+});
+
 describe('deploy/office-server-staging.service', () => {
   it('lets staging write its stand-in vault (7 Dec: every upload failed outside the sandbox)', () => {
     const unit = readFileSync('deploy/office-server-staging.service', 'utf8');

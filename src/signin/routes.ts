@@ -1,4 +1,4 @@
-import type { KeyObject } from 'node:crypto';
+import { createHash, randomBytes, type KeyObject } from 'node:crypto';
 import express, { Router, type Response } from 'express';
 import type { Knex } from 'knex';
 import { z } from 'zod';
@@ -15,6 +15,10 @@ import {
   TRIES,
   type LoginRow,
 } from './logins';
+import { people } from '../services/people';
+import { OFFICE_SETTINGS, readSetting, SETTING_DEFAULTS } from '../services/settings';
+import { officeUrl } from './address';
+import { sendNotice } from './mailer';
 import { codeMatches, hashPassword, NOBODY, passwordMatches, passwordProblem } from './secrets';
 
 /**
@@ -69,7 +73,53 @@ const sentFirst = sent.extend({
   newPassword: z.string({ error: 'Type a new password.' }).max(400),
 });
 
+const sentForgot = z.strictObject({
+  login: z
+    .string({ error: 'Type your login name.' })
+    .min(1, { error: 'Type your login name.' })
+    .max(80),
+});
+const sentReset = z.strictObject({
+  token: z.string({ error: 'Open the link from the mail.' }).max(200),
+  newPassword: z.string({ error: 'Type a new password.' }).max(400),
+});
+/** At most this many links an hour for one login, so nobody can flood a person's mailbox. */
+const LINKS_AN_HOUR = 3;
+const fingerprint = (token: string) => createHash('sha256').update(token).digest('hex');
+const LINK_NOT_RIGHT = {
+  error:
+    'This link is not right, was used already, or has run out. Ask for a new one from the sign-in page.',
+  code: 'LINK_NOT_RIGHT',
+};
+const resets = (tx: Knex.Transaction) => tx.withSchema('office').table('password_resets');
+
 type Answer = { status: number; body: unknown };
+
+/**
+ * The login a person typed: by its login name, or by the email on their record (Sri, 8 Dec 2026:
+ * "login through the mail and password"). The email is matched whatever its capitals; the login row is
+ * locked either way.
+ */
+async function findLogin(
+  tx: Knex.Transaction,
+  office: Office,
+  typed: string,
+): Promise<LoginRow | undefined> {
+  const byName = await logins(tx)
+    .where({ campus_id: office.campusId, login: plainLogin(typed) })
+    .forUpdate()
+    .first<LoginRow | undefined>();
+  if (byName !== undefined || !typed.includes('@')) return byName;
+  const owner = await people(tx)
+    .where({ campus_id: office.campusId })
+    .whereRaw('lower(email) = lower(?)', [typed.trim()])
+    .first<{ id: string } | undefined>('id');
+  if (owner === undefined) return undefined;
+  return logins(tx)
+    .where({ campus_id: office.campusId, user_id: owner.id })
+    .forUpdate()
+    .first<LoginRow | undefined>();
+}
 const say = (res: Response, answer: Answer) => res.status(answer.status).json(answer.body);
 
 export function signInRouter(
@@ -92,10 +142,7 @@ export function signInRouter(
     given: z.infer<typeof sent>,
     at: Date,
   ): Promise<{ row: LoginRow; step: number | null } | Answer> {
-    const row = await logins(tx)
-      .where({ campus_id: office.campusId, login: plainLogin(given.login) })
-      .forUpdate()
-      .first<LoginRow | undefined>();
+    const row = await findLogin(tx, office, given.login);
     // The password is always checked, so that every "no" takes as long as every other.
     const right = await passwordMatches(given.password, row?.password_hash ?? (await NOBODY));
     const no = async (reason: string, wrongTry: boolean): Promise<Answer> => {
@@ -233,6 +280,148 @@ export function signInRouter(
                 });
               await logSignIn(tx, office, checked.row.id, at, true, 'password_changed');
               return signedIn(tx, office, checked.row, checked.step, at);
+            }),
+      )
+      .then((answer) => say(res, answer))
+      .catch(next);
+  });
+
+  /**
+   * "Forgot your password?" (Sri, 8 Dec 2026). Whatever the name, the answer is the same, so a stranger
+   * learns nothing. When the login exists, is on, has an email address and the mail flow is connected, a
+   * link goes to that address: the office's own address, never one taken from the request. It works once,
+   * for `signin.reset_minutes`. It changes the password and nothing else: an authenticator still asks
+   * for its code, and every pass made with the old password ends.
+   */
+  router.post('/forgot', express.json({ limit: '10kb' }), (req, res, next) => {
+    const given = parseInput(sentForgot, req.body);
+    const at = parts.clock.now();
+    parts
+      .office()
+      .then((office) =>
+        office === undefined
+          ? { status: 503, body: NOT_SET_UP }
+          : inScope(parts.db, scopeOf(office), async (tx): Promise<Answer> => {
+              const minutes =
+                (await readSetting(
+                  tx,
+                  OFFICE_SETTINGS,
+                  'signin.reset_minutes',
+                  { campusId: office.campusId, businessId: null },
+                  at,
+                )) ?? SETTING_DEFAULTS['signin.reset_minutes'];
+              const answer: Answer = {
+                status: 202,
+                body: {
+                  said: `If that login has an email address, a link to choose a new password is on its way. It works once, for ${minutes} minutes.`,
+                },
+              };
+              const row = await findLogin(tx, office, given.login);
+              const where = officeUrl();
+              if (row === undefined || row.off_at !== null || where === undefined) {
+                await logSignIn(tx, office, row?.id ?? null, at, false, 'reset_not_sent');
+                return answer;
+              }
+              const person = await people(tx)
+                .where({ id: row.user_id, campus_id: office.campusId })
+                .first<{ email: string | null; display_name: string } | undefined>(
+                  'email',
+                  'display_name',
+                );
+              const lately = await resets(tx)
+                .where('login_id', row.id)
+                .andWhere('created_at', '>', new Date(at.getTime() - 3_600_000))
+                .count<{ n: string }[]>({ n: '*' });
+              if (person?.email == null || Number(lately[0]?.n ?? 0) >= LINKS_AN_HOUR) {
+                await logSignIn(tx, office, row.id, at, false, 'reset_not_sent');
+                return answer;
+              }
+              const token = randomBytes(32).toString('base64url');
+              await resets(tx).insert({
+                org_id: office.orgId,
+                campus_id: office.campusId,
+                login_id: row.id,
+                token_hash: fingerprint(token),
+                expires_at: new Date(at.getTime() + minutes * 60_000),
+                created_at: at,
+              });
+              const sent = await sendNotice(tx, office.campusId, {
+                to: person.email,
+                subject: 'Choose a new password for the Chairman’s Office',
+                body: [
+                  `Dear ${person.display_name},`,
+                  '',
+                  `Someone asked to choose a new password for the login "${row.login}".`,
+                  'To choose one, open this link. It works once, for ' + `${minutes} minutes:`,
+                  '',
+                  `${where}/reset#token=${token}`,
+                  '',
+                  'If it was not you, do nothing: your password stays as it is. You may tell the office admin.',
+                ].join('\n'),
+              });
+              await logSignIn(
+                tx,
+                office,
+                row.id,
+                at,
+                sent.sent,
+                sent.sent ? 'reset_sent' : 'reset_not_sent',
+              );
+              return answer;
+            }),
+      )
+      .then((answer) => say(res, answer))
+      .catch(next);
+  });
+
+  router.post('/reset', express.json({ limit: '10kb' }), (req, res, next) => {
+    const given = parseInput(sentReset, req.body);
+    const at = parts.clock.now();
+    parts
+      .office()
+      .then((office) =>
+        office === undefined
+          ? { status: 503, body: NOT_SET_UP }
+          : inScope(parts.db, scopeOf(office), async (tx): Promise<Answer> => {
+              const link = await resets(tx)
+                .where('token_hash', fingerprint(given.token))
+                .forUpdate()
+                .first<
+                  | { id: string; login_id: string; expires_at: Date; used_at: Date | null }
+                  | undefined
+                >();
+              if (link === undefined || link.used_at !== null || link.expires_at <= at) {
+                return { status: 400, body: LINK_NOT_RIGHT };
+              }
+              const row = await logins(tx)
+                .where({ id: link.login_id, campus_id: office.campusId })
+                .forUpdate()
+                .first<LoginRow | undefined>();
+              if (row === undefined || row.off_at !== null)
+                return { status: 400, body: LINK_NOT_RIGHT };
+              const problem = passwordProblem(given.newPassword, row.login);
+              if (problem !== undefined) {
+                return { status: 400, body: { error: problem, code: 'WEAK_PASSWORD' } };
+              }
+              await logins(tx)
+                .where('id', row.id)
+                .update({
+                  password_hash: await hashPassword(given.newPassword),
+                  must_change: false,
+                  failed: 0,
+                  locked_until: null,
+                  password_set_at: at,
+                  passes_valid_from: at,
+                  updated_at: tx.fn.now(),
+                });
+              await resets(tx)
+                .where('id', link.id)
+                .update({ used_at: at, updated_at: tx.fn.now() });
+              await logSignIn(tx, office, row.id, at, true, 'password_reset');
+              return {
+                status: 200,
+                body: { said: 'Your password is changed. Sign in with it now.' },
+              };
             }),
       )
       .then((answer) => say(res, answer))

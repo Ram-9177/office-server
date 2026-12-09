@@ -20,6 +20,7 @@ export interface PersonRow {
   department_id: string | null;
   display_name: string;
   email: string | null;
+  mobile: string | null;
   left_at: Date | null;
 }
 
@@ -59,6 +60,7 @@ export async function personOf(
       'department_id',
       'display_name',
       'email',
+      'mobile',
       'left_at',
     );
   if (found === undefined)
