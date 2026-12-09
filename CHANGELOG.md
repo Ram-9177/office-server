@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.0 — 9 December 2026
+
+- The admin adds a person with a name, an email and a mobile. The email becomes the login name, and the
+  login name and first password go to that email. People sign in with their email and password.
+- "Forgot your password?" sends a link by email, good for 30 minutes and used once.
+- A mobile number is kept on each person (10 to 15 digits).
+- Emailed links use the office's own address (`OFFICE_URL`). Mail needs the Power Automate flow to send
+  notices with no attachment.
+
 ## 1.1.0 — 6 December 2026
 
 - Everyone except the admin has the same features (Sri's ruling). The Confidential room, the Chairman's
