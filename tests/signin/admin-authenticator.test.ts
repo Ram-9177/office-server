@@ -56,8 +56,18 @@ afterAll(async () => {
   await admin.destroy();
 });
 
-describe('an admin login needs an authenticator', () => {
+describe('an admin authenticator is the office’s choice (Sri, 10 Dec)', () => {
+  it('by default an admin with no authenticator works as before', async () => {
+    const pass = await signedInAs('Uma', 'uma', 'admin');
+    expect((await call(pass).get('/people')).status).toBe(200);
+  });
+});
+
+describe('when the office switches it on, an admin login needs an authenticator', () => {
   it('without one, only its own sign-in page answers; after setting it up, everything does', async () => {
+    expect(
+      (await farah().put('/settings/signin.admin_needs_authenticator', { value: true })).status,
+    ).toBe(200);
     const pass = await signedInAs('Nila', 'nila', 'admin');
     const people = await call(pass).get('/people');
     expect([people.status, (people.body as { code: string }).code]).toEqual([
