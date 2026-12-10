@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.3.0 — 10 December 2026
+
+Security:
+- On live and staging, a login that can give logins, people or roles must set up an authenticator
+  app before anything else works; the app takes the admin to Your sign-in.
+- A first password (given or mailed) runs out after 7 days (setting `signin.first_password_days`).
+- Well-known passwords such as `password123` are refused.
+- nginx (by hand on the server): no version shown; hidden files answer 404.
+
+Fixed in the walk of every person:
+- Adding a person with an email and a role, with no login name, works: the email is the login name.
+- The admin is no longer offered a way into Businesses whose papers she may not open.
+- Someone working in the wrong role for a limited Business they belong to is told to switch role.
+- Someone who works in one Business only is no longer shown the office-wide Word-save buttons.
+- The send-out panel says a reason and a short note are needed before its buttons work.
+
 ## 1.2.0 — 9 December 2026
 
 - The admin adds a person with a name, an email and a mobile. The email becomes the login name, and the
