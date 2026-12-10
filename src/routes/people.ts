@@ -222,13 +222,6 @@ export const PEOPLE_ROUTES: RouteDefinition[] = [
       const office = officeAsAWhole(user.campusId);
       access.requireAt(office);
       await checkDepartment(tx, user.campusId, body.departmentId);
-      if (body.roles.length > 0 && body.login === null) {
-        throw new Refusal(
-          400,
-          'INVALID_INPUT',
-          'Give a login name too: a role is of no use without a way to sign in.',
-        );
-      }
       let made: PersonRow | undefined;
       try {
         [made] = await people(tx)
@@ -273,7 +266,15 @@ export const PEOPLE_ROUTES: RouteDefinition[] = [
       // Sri, 8 Dec: with an email and no login name, the email is the login name and the first
       // password goes to it; the admin types only the name, the email and the mobile.
       const loginWanted =
-        body.login ?? (body.email !== null && body.mail !== false ? body.email : null);
+        body.login ??
+        (body.email !== null && (body.mail !== false || body.roles.length > 0) ? body.email : null);
+      if (body.roles.length > 0 && loginWanted === null) {
+        throw new Refusal(
+          400,
+          'INVALID_INPUT',
+          'Give an email or a login name too: a role is of no use without a way to sign in.',
+        );
+      }
       if (
         loginWanted !== null &&
         body.login === null &&

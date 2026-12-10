@@ -54,6 +54,62 @@ export function temporaryPassword(): string {
 }
 
 /** Why a new password is refused, in words a person reads; or nothing when it may be used. */
+const COMMON = new Set([
+  'password',
+  'passwd',
+  'pass',
+  'qwerty',
+  'qwertyuiop',
+  'asdf',
+  'asdfgh',
+  'asdfghjkl',
+  'zxcvbnm',
+  'welcome',
+  'admin',
+  'administrator',
+  'letmein',
+  'iloveyou',
+  'india',
+  'bharat',
+  'hello',
+  'abc',
+  'abcd',
+  'abcdef',
+  'abcdefg',
+  'abcdefgh',
+  'login',
+  'user',
+  'test',
+  'guest',
+  'master',
+  'secret',
+  'changeme',
+  'default',
+  'office',
+  'chairman',
+  'college',
+  'university',
+  'smru',
+  'stmarys',
+  'sunshine',
+  'princess',
+  'football',
+  'cricket',
+  'monkey',
+  'dragon',
+  'superman',
+  'krishna',
+  'sairam',
+  'omsairam',
+  'jaihind',
+  'ganesh',
+  'lakshmi',
+  'qazwsx',
+  'trustno',
+  'baseball',
+  'shadow',
+]);
+
 export function passwordProblem(next: string, login: string): string | undefined {
   if (next.length < 10) return 'Make the new password at least 10 letters long.';
   if (next.length > 200) return 'Keep the new password under 200 letters.';
@@ -61,6 +117,13 @@ export function passwordProblem(next: string, login: string): string | undefined
     return 'Keep your login name out of your password.';
   }
   if (new Set(next).size < 5) return 'Use more different letters in the new password.';
+  // Security, 10 Dec: the passwords tried first by anyone guessing, with their numbers and signs taken off.
+  const letters = next.toLowerCase().replace(/[^a-z]/g, '');
+  if (letters.length < 3)
+    return 'Use some letters in the new password, not only numbers and signs.';
+  if (COMMON.has(letters)) {
+    return 'That password is one of the first ones people guess. Choose another, like three words you will remember.';
+  }
   return undefined;
 }
 
