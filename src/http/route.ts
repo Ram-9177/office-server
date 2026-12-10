@@ -16,6 +16,7 @@ import {
 import type { PassUser } from '../auth';
 import type { Clock } from '../clock';
 import { writeHistory } from '../services/history';
+import { OFFICE_SETTINGS, readSetting, SETTING_DEFAULTS } from '../services/settings';
 import { Refusal } from './errors';
 import { input, parseInput } from './input';
 import { transactional, type Reply } from './transaction';
@@ -194,7 +195,18 @@ export function route<Params = unknown, Query = unknown, Body = unknown>(
               .table('logins')
               .where('user_id', user.userId)
               .first<{ totp_secret: string | null } | undefined>('totp_secret');
-            if (login !== undefined && login.totp_secret === null) {
+            // Sri, 10 Dec: the office's choice, off unless the admin switches it on in Settings.
+            const asked =
+              login !== undefined && login.totp_secret === null
+                ? ((await readSetting(
+                    tx,
+                    OFFICE_SETTINGS,
+                    'signin.admin_needs_authenticator',
+                    { campusId: user.campusId, businessId: null },
+                    now,
+                  )) ?? SETTING_DEFAULTS['signin.admin_needs_authenticator'])
+                : false;
+            if (asked) {
               throw new Refusal(
                 403,
                 'AUTHENTICATOR_NEEDED',

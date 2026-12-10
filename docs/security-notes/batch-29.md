@@ -12,7 +12,7 @@ What was checked, in both repositories:
 | **Well-known passwords were allowed** (`password123`, `Welcome@123`, `1234567890`) | Passed the length rule | Refused: only digits and signs, or a well-known word with digits and signs added |
 | Unsafe HTML in the web app (`dangerouslySetInnerHTML`, `eval`) | None | Nothing to do |
 | Security headers (CSP, HSTS, frame, nosniff, referrer, permissions) | In every location | Nothing to do |
-| **An admin login could work with a password alone** | The office holds confidential papers | On live and staging, a login that can give logins, people or roles must set up an authenticator; until then only "Your sign-in" answers (403 `AUTHENTICATOR_NEEDED`), and the web app takes the admin there |
+| **An admin login could work with a password alone** | The office holds confidential papers | Since 1.3.1 by the office's choice (setting signin.admin_needs_authenticator, off by default; Sri, 10 Dec): a login that can give logins, people or roles must set up an authenticator; until then only "Your sign-in" answers (403 `AUTHENTICATOR_NEEDED`), and the web app takes the admin there |
 | **nginx named its version, and would serve a hidden file in the web folder** | Both sites | `server_tokens off`; any `/.something` answers 404, except `.well-known` for certificates |
 
 Still open, for a person:
