@@ -78,6 +78,11 @@ export const OFFICE_SETTINGS = defineSettings({
       'How many minutes a mailed "choose a new password" link works for (default 30; it works once)',
     value: z.number().int().min(5).max(1440),
   },
+  'signin.first_password_days': {
+    label:
+      'How many days a first password (given or mailed) works for before it is used (default 7)',
+    value: z.number().int().min(1).max(90),
+  },
   'mail.most_mb': {
     label: 'The largest file, in MB, that is sent by mail through Power Automate (default 20)',
     value: z.number().int().min(1).max(100),
@@ -130,6 +135,7 @@ export const SETTING_DEFAULTS = {
   'ai.confidential': false,
   'mail.most_mb': 20,
   'signin.reset_minutes': 30,
+  'signin.first_password_days': 7,
   'ai.web_with_paper': false,
   'ai.web_searches': 5,
   'ai.deep_searches': 20,

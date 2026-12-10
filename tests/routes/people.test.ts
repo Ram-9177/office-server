@@ -119,7 +119,7 @@ describe('POST /people: the admin adds a person, with a login and roles, in one 
     ).toEqual([
       400,
       'INVALID_INPUT',
-      'Give a login name too: a role is of no use without a way to sign in.',
+      'Give an email or a login name too: a role is of no use without a way to sign in.',
     ]);
     expect(
       no(

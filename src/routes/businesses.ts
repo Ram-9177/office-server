@@ -29,6 +29,12 @@ import { Refusal } from '../http/errors';
 type Access = Pick<RouteAccess, 'may'>;
 const mayLimit = (access: Access, campusId: string) =>
   access.may('office.business.limit', officeAsAWhole(campusId));
+/**
+ * May this person open what is filed under the Business: its Matters. Walk, 10 Dec: the admin keeps
+ * the list but never reads what is filed, so the list does not offer her a way in she would be refused.
+ */
+const mayOpen = (access: Access, row: BusinessRow) =>
+  access.may('office.matter.view', placeOfBusiness(row));
 const refuseLimit = () =>
   new Refusal(
     403,
@@ -112,9 +118,7 @@ export const BUSINESS_ROUTES: RouteDefinition[] = [
           page: query.page,
           pageSize: query.pageSize,
           total,
-          rows: rows.map((row) =>
-            showBusiness(row, access.may('office.business.view', placeOfBusiness(row))),
-          ),
+          rows: rows.map((row) => showBusiness(row, mayOpen(access, row))),
         },
       };
     },
@@ -168,7 +172,7 @@ export const BUSINESS_ROUTES: RouteDefinition[] = [
       return {
         status: 201,
         body: {
-          ...showBusiness(business, access.may('office.business.view', placeOfBusiness(business))),
+          ...showBusiness(business, mayOpen(access, business)),
           generalMatterId,
         },
       };
@@ -204,8 +208,7 @@ export const BUSINESS_ROUTES: RouteDefinition[] = [
       )
         throw refuseLimit();
 
-      const mayEnter = (row: BusinessRow) =>
-        access.may('office.business.view', placeOfBusiness(row));
+      const mayEnter = (row: BusinessRow) => mayOpen(access, row);
 
       const done = await changeBusiness(tx, found, body);
       if (done === 'unchanged') {

@@ -59,7 +59,11 @@ describe('GET /businesses: the Businesses a person may see', () => {
     const owners = await as(PERSON.anand).get('/businesses');
 
     expect(column(admins)).toHaveLength(4);
-    expect(column<boolean>(admins, 'mayEnter')).toEqual([true, false, true, true]);
+    // Walk, 10 Dec: the admin keeps the list and never reads what is filed, so she may enter none.
+    expect(column<boolean>(admins, 'mayEnter')).toEqual([false, false, false, false]);
+    expect((await as(PERSON.msFarah).get(`/businesses/${BUSINESS.trust.id}/matters`)).status).toBe(
+      403,
+    );
     // Anand is named for it as well.
     expect(column<boolean>(owners, 'mayEnter')).toEqual([true, true, true, true]);
   });
@@ -324,7 +328,7 @@ describe('PATCH /businesses/:id: the name can change, the short code never', () 
       200,
     );
 
-    expect((await limit(false)).body).toMatchObject({ limited: false, mayEnter: true });
+    expect((await limit(false)).body).toMatchObject({ limited: false, mayEnter: false });
     expect(column(await as(PERSON.babu).get('/businesses'))).toContain('Sunrise Educational Trust');
   });
 });
