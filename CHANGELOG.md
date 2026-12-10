@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.1 — 10 December 2026
+
+- An authenticator app for admin logins is now the office's choice, off by default (Sri, 10 Dec).
+  The admin can switch it on in Settings: "Must a login that gives logins, people or roles use an
+  authenticator app".
+
 ## 1.3.0 — 10 December 2026
 
 Security:
