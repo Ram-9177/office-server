@@ -263,3 +263,104 @@ describe('the copy tables', () => {
     expect(sameName).toMatch(/duplicate key value/);
   });
 });
+
+/**
+ * The UOS shape of every table (Nihal's build guide §3.2), checked from the database itself, so a new
+ * table that breaks a rule fails here the day it is added. Each exception is named with its reason.
+ */
+describe('every table has the UOS shape', () => {
+  /** Knex's own two tables. */
+  const KNEX = ['knex_migrations', 'knex_migrations_lock'];
+  /** One row saying the office is set up: read before anyone has a pass, and holds no business data. */
+  const BEFORE_ANY_PASS = ['instance'];
+  /** Rows are only ever added (the app login may insert and read, never update): no updated_at. */
+  const APPEND_ONLY = ['ai_cache', 'ai_calls'];
+  /** The campus list itself: a campus has an organisation, not a campus of its own. */
+  const THE_CAMPUSES = ['shadow_campuses'];
+
+  const tables = async () =>
+    (
+      await rows<{ name: string }>(
+        admin,
+        `select table_name as name from information_schema.tables
+          where table_schema = 'office' and table_type = 'BASE TABLE' order by 1`,
+      )
+    ).map((each) => each.name);
+  const has = async (table: string, column: string, type: string, nullable?: 'NO') =>
+    (
+      await rows(
+        admin,
+        `select 1 from information_schema.columns
+          where table_schema = 'office' and table_name = ? and column_name = ? and data_type = ?
+            ${nullable === undefined ? '' : "and is_nullable = 'NO'"}`,
+        [table, column, type],
+      )
+    ).length === 1;
+
+  it('a uuid id, and org_id and campus_id that are uuid and never empty', async () => {
+    const wrong: string[] = [];
+    for (const table of await tables()) {
+      if ([...KNEX, ...BEFORE_ANY_PASS].includes(table)) continue;
+      if (!(await has(table, 'id', 'uuid'))) wrong.push(`${table}: id`);
+      if (!(await has(table, 'org_id', 'uuid', 'NO'))) wrong.push(`${table}: org_id`);
+      if (!THE_CAMPUSES.includes(table) && !(await has(table, 'campus_id', 'uuid', 'NO')))
+        wrong.push(`${table}: campus_id`);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('created_at and updated_at, with time zone', async () => {
+    const wrong: string[] = [];
+    for (const table of await tables()) {
+      if ([...KNEX, ...BEFORE_ANY_PASS].includes(table)) continue;
+      if (!(await has(table, 'created_at', 'timestamp with time zone')))
+        wrong.push(`${table}: created_at`);
+      if (
+        !APPEND_ONLY.includes(table) &&
+        !(await has(table, 'updated_at', 'timestamp with time zone'))
+      )
+        wrong.push(`${table}: updated_at`);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('row-level security switched on and forced on every table', async () => {
+    const off = await rows<{ name: string }>(
+      admin,
+      `select c.relname as name from pg_class c join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'office' and c.relkind = 'r'
+          and not (c.relrowsecurity and c.relforcerowsecurity) order by 1`,
+    );
+    expect(off.map((each) => each.name)).toEqual([...BEFORE_ANY_PASS, ...KNEX].sort());
+  });
+
+  it('append-only tables cannot be changed by the app login', async () => {
+    const changeable = await rows<{ name: string }>(
+      admin,
+      `select distinct table_name as name from information_schema.role_table_grants
+        where grantee = 'office_app' and table_schema = 'office'
+          and table_name = any(?) and privilege_type in ('UPDATE', 'DELETE')`,
+      [APPEND_ONLY],
+    );
+    expect(changeable).toEqual([]);
+  });
+
+  it('no floating-point number, no time without a zone, no link to another schema', async () => {
+    expect(
+      await rows(
+        admin,
+        `select table_name, column_name from information_schema.columns
+          where table_schema = 'office'
+            and data_type in ('real', 'double precision', 'timestamp without time zone')`,
+      ),
+    ).toEqual([]);
+    expect(
+      await rows(
+        admin,
+        `select k.conrelid::regclass::text from pg_constraint k join pg_class c on c.oid = k.confrelid
+          where k.contype = 'f' and k.connamespace = 'office'::regnamespace
+            and c.relnamespace <> 'office'::regnamespace`,
+      ),
+    ).toEqual([]);
+  });
+});
