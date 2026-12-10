@@ -174,6 +174,28 @@ export function signInRouter(
         body: { error: 'This login is switched off. Ask the admin.', code: 'LOGIN_OFF' },
       };
     }
+    if (row.must_change) {
+      // Security, 10 Dec: a first password that waits unused in a mailbox runs out.
+      const days =
+        (await readSetting(
+          tx,
+          OFFICE_SETTINGS,
+          'signin.first_password_days',
+          { campusId: office.campusId, businessId: null },
+          at,
+        )) ?? SETTING_DEFAULTS['signin.first_password_days'];
+      if (at.getTime() - row.password_set_at.getTime() > days * 24 * 60 * 60_000) {
+        await logSignIn(tx, office, row.id, at, false, 'first_expired');
+        return {
+          status: 401,
+          body: {
+            error:
+              'This first password has run out. Use "Forgot your password?" to get a new link, or ask the admin to send a new one.',
+            code: 'FIRST_PASSWORD_OLD',
+          },
+        };
+      }
+    }
     let step: number | null = null;
     if (row.totp_secret !== null) {
       if (given.code === undefined || given.code.trim() === '') {

@@ -319,3 +319,49 @@ describe('the admin adds a person with a name, an email and a mobile; the rest g
     expect(res.body).toMatchObject({ mobile: '9848012345', login: null });
   });
 });
+
+describe('security, 10 Dec: a mailed first password runs out, and common passwords are refused', () => {
+  const addWithMail = async (name: string, email: string) => {
+    const res = await as(PERSON.msFarah).post('/people', { name, email });
+    expect(res.status).toBe(201);
+    return /First password: (\S+)/.exec(lastMail()?.body ?? '')?.[1] ?? '';
+  };
+
+  it('a first password not used within the days of signin.first_password_days no longer works', async () => {
+    const password = await addWithMail('Kamala', 'kamala@office.example');
+    later(8 * 24 * 60);
+    const first = await post('/signin/first', {
+      login: 'kamala@office.example',
+      password,
+      newPassword: 'mangoes in the summer',
+    });
+    expect([first.status, (first.body as { code: string }).code]).toEqual([
+      401,
+      'FIRST_PASSWORD_OLD',
+    ]);
+    expect((first.body as { error: string }).error).toMatch(/Forgot your password/);
+  });
+
+  it('within the days it still works', async () => {
+    const password = await addWithMail('Vani', 'vani@office.example');
+    later(6 * 24 * 60);
+    const first = await post('/signin/first', {
+      login: 'vani@office.example',
+      password,
+      newPassword: 'mangoes in the summer',
+    });
+    expect(first.status).toBe(200);
+  });
+
+  it('a well-known password is refused, whatever its length', async () => {
+    const password = await addWithMail('Leela', 'leela@office.example');
+    for (const weak of ['password123', 'Qwerty@1234', '1234567890', 'Welcome@123']) {
+      const res = await post('/signin/first', {
+        login: 'leela@office.example',
+        password,
+        newPassword: weak,
+      });
+      expect([res.status, (res.body as { code: string }).code]).toEqual([400, 'WEAK_PASSWORD']);
+    }
+  });
+});
