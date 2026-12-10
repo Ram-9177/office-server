@@ -100,6 +100,8 @@ function main(): void {
     parts.clock = parts.dev?.bench?.bench.clock;
     // The office's own sign-in: from its settings; on a laptop, with the practice key, for the Head Office.
     parts.signIn = signInFor(config, parts.dev?.privateKey, instance);
+    // Security, 10 Dec: on the real servers (live and staging), an admin login needs an authenticator.
+    parts.adminsNeedAuthenticator = config.nodeEnv === 'production';
     if (parts.clock !== undefined) parts.setup = { ...parts.setup!, clock: parts.clock };
     // OCR and old Office files: the programs this machine has (Tesseract, Poppler, LibreOffice).
     // Missing ones are simply not used: those files are then found by their title and tags.

@@ -115,7 +115,19 @@ export interface RouteParts {
   vault?: Vaults;
   /** Told of a failure in work done after a request was saved. */
   report?: (err: unknown) => void;
+  /**
+   * Security, 10 Dec 2026: a login that can give logins or roles must have an authenticator. Until it
+   * has one, only its own sign-in page (`/me...`) answers. On in production; tests switch it on.
+   */
+  adminsNeedAuthenticator?: boolean;
 }
+
+/** The permissions that can give someone else a way in: a login, a person, a role. */
+const KEYS_TO_THE_OFFICE = [
+  'office.login.manage',
+  'office.person.manage',
+  'office.role.give',
+] as const;
 
 /** A route, ready to be mounted. It is made by `route` and by nothing else. */
 export interface RouteDefinition {
@@ -150,7 +162,7 @@ export function route<Params = unknown, Query = unknown, Body = unknown>(
     kind,
     place,
     checksParams: source.input?.params !== undefined,
-    handler: ({ db, catalogue, clock, vault: vaults, report }) =>
+    handler: ({ db, catalogue, clock, vault: vaults, report, adminsNeedAuthenticator }) =>
       transactional(
         db,
         async ({ tx, user, req, afterCommit }) => {
@@ -167,6 +179,28 @@ export function route<Params = unknown, Query = unknown, Body = unknown>(
 
           if (!access.holdsAnywhere(permission)) {
             throw await refusalAtTheGate(tx, catalogue, user.userId, permission, now);
+          }
+
+          if (
+            adminsNeedAuthenticator === true &&
+            path !== '/me' &&
+            !path.startsWith('/me/') &&
+            KEYS_TO_THE_OFFICE.some((each) => access.holdsAnywhere(each))
+          ) {
+            // A login of the office's own sign-in with no authenticator. A pass from elsewhere has no
+            // login row here, and its own sign-in answers for it.
+            const login = await tx
+              .withSchema('office')
+              .table('logins')
+              .where('user_id', user.userId)
+              .first<{ totp_secret: string | null } | undefined>('totp_secret');
+            if (login !== undefined && login.totp_secret === null) {
+              throw new Refusal(
+                403,
+                'AUTHENTICATOR_NEEDED',
+                'Your login can let people into the office, so it needs an authenticator app first. Open "Your sign-in" and set one up.',
+              );
+            }
           }
 
           const shapes = source.input ?? {};
