@@ -365,3 +365,29 @@ describe('security, 10 Dec: a mailed first password runs out, and common passwor
     }
   });
 });
+
+describe('walk, 10 Dec: a person added with an email and a role', () => {
+  it('gets the email as the login name and keeps the role', async () => {
+    const res = await as(PERSON.msFarah).post('/people', {
+      name: 'Padma Rao',
+      email: 'padma.rao@office.example',
+      mobile: '+91 98480 12345',
+      roles: [{ role: 'staff' }],
+    });
+    expect(res.status).toBe(201);
+    const body = res.body as { login: { login: string }; roles: { role: string }[] };
+    expect(body.login.login).toBe('padma.rao@office.example');
+    expect(body.roles.map((each) => each.role)).toEqual(['staff']);
+  });
+
+  it('a role with neither a login name nor an email is still refused', async () => {
+    const res = await as(PERSON.msFarah).post('/people', {
+      name: 'Gopal',
+      roles: [{ role: 'staff' }],
+    });
+    expect([res.status, (res.body as { error: string }).error]).toEqual([
+      400,
+      'Give an email or a login name too: a role is of no use without a way to sign in.',
+    ]);
+  });
+});

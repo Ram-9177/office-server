@@ -56,7 +56,16 @@ export function enterBusiness(
   try {
     access.requireAt(place);
   } catch (err) {
-    if (business.limited && err instanceof Refusal && err.status === 403) throw noSuchBusiness();
+    // A person who holds a role for this Business already knows it exists: tell them to switch role
+    // (walk, 10 Dec). Everyone else is told it does not exist.
+    if (
+      business.limited &&
+      err instanceof Refusal &&
+      err.status === 403 &&
+      err.code !== 'WRONG_ROLE' &&
+      err.code !== 'CHOOSE_ROLE'
+    )
+      throw noSuchBusiness();
     throw err;
   }
   return place;

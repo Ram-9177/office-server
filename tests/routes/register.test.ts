@@ -449,3 +449,42 @@ describe('a wrong line is struck, never removed', () => {
     expect(no(res)[1]).toBe('BUSINESS_CLOSED');
   });
 });
+
+describe('walk, 10 Dec: a person with a role named for a limited Business', () => {
+  const ANAND_WHOLE_OFFICE = '0a500000-0000-4000-8000-000000000001';
+  const ANAND_FAMILY = '0a500000-0000-4000-8000-000000000008';
+  const line = (role: string) =>
+    office(db, { clock }).as(PERSON.anand, clock.now()).post(
+      '/register',
+      {
+        direction: 'inward',
+        businessId: BUSINESS.family.id,
+        entryDate: '2026-11-10',
+        party: 'The insurer',
+        subject: 'Family policy renewal',
+        mode: 'post',
+      },
+      role,
+    );
+
+  it('working in another role, is told to switch role, not that the Business does not exist', async () => {
+    expect(no(await line(ANAND_WHOLE_OFFICE))).toEqual([
+      403,
+      'WRONG_ROLE',
+      'The role you are working in cannot do this here. If another of your roles can, switch to it and try again.',
+    ]);
+    expect((await line(ANAND_FAMILY)).status).toBe(201);
+  });
+
+  it('someone with no role for it still gets "no such Business"', async () => {
+    const res = await as(PERSON.babu).post('/register', {
+      direction: 'inward',
+      businessId: BUSINESS.family.id,
+      entryDate: '2026-11-10',
+      party: 'The insurer',
+      subject: 'Family policy renewal',
+      mode: 'post',
+    });
+    expect(no(res)).toEqual([404, 'NOT_FOUND', 'There is no such Business.']);
+  });
+});
