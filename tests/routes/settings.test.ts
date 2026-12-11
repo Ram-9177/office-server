@@ -36,7 +36,6 @@ describe('the office settings', () => {
       'ai.web_searches',
       'ai.deep_searches',
       'signin.reset_minutes',
-      'signin.admin_needs_authenticator',
       'signin.first_password_days',
       'mail.most_mb',
       'share.reasons',

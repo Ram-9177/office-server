@@ -9,9 +9,6 @@ export interface LoginRow {
   login: string;
   password_hash: string;
   must_change: boolean;
-  totp_secret: string | null;
-  totp_pending: string | null;
-  totp_last_step: string | null;
   failed: number;
   locked_until: Date | null;
   off_at: Date | null;
@@ -30,7 +27,7 @@ export const REST_MINUTES = 15;
 export const locked = (row: Pick<LoginRow, 'locked_until'>, at: Date): boolean =>
   row.locked_until !== null && row.locked_until > at;
 
-/** A login as a screen is given it: never its hash, never its authenticator key. */
+/** A login as a screen is given it: never its hash. */
 export const showLogin = (
   row: LoginRow & { person_name?: string | null },
   at: Date,
@@ -39,7 +36,6 @@ export const showLogin = (
   person: { id: row.user_id, name: row.person_name ?? null },
   login: row.login,
   mustChange: row.must_change,
-  authenticator: row.totp_secret !== null ? 'on' : row.totp_pending !== null ? 'pending' : 'off',
   locked: locked(row, at),
   lockedUntil: locked(row, at) ? row.locked_until?.toISOString() : null,
   off: row.off_at !== null,
