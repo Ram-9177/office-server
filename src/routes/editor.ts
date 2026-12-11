@@ -21,6 +21,10 @@ import {
 import { catchUp } from '../services/revisions';
 import { fingerprintOf } from '../vault';
 import { lockPaper, refuseIfReadOnly } from './working';
+import { outgoingFrom } from './outgoing';
+import { liveTrace, trailStep } from '../services/trace';
+import { readingsOf } from '../text/diff';
+import { safeName } from '../vault';
 
 /**
  * The office's own editor (Batch 32, Sri, 11 Dec 2026: "the user should not depend on outside").
@@ -32,6 +36,15 @@ import { lockPaper, refuseIfReadOnly } from './working';
  */
 
 const note = z.string().trim().max(200, { error: 'Keep the note under 200 letters.' }).optional();
+
+/** A letterhead to see the output on: none, or one the office keeps in use (Batch 35). */
+const onLetterhead = input.id('Pick a letterhead from the list.').nullable().default(null);
+
+const outputBody = z.strictObject({
+  doc: editorDoc,
+  page: pageLayout.default(PLAIN_PAGE),
+  letterheadId: onLetterhead,
+});
 
 const notWord = () =>
   new Refusal(
@@ -55,6 +68,104 @@ const latestVersion = async (tx: Parameters<typeof versions>[0], paper: Document
   );
 
 export const EDITOR_ROUTES: RouteDefinition[] = [
+  // Batch 35: the trace beside the editor. What is typed and not saved, word by word, beside who wrote
+  // the rest. It saves nothing: an act only because it is sent, and it writes no history.
+  route({
+    method: 'post',
+    path: '/documents/:id/editable/trace',
+    permission: 'office.document.edit',
+    kind: 'act',
+    input: {
+      params: z.object({ id: input.id() }),
+      body: z.strictObject({
+        baseVersion: z.number().int().min(1).max(1_000_000),
+        doc: editorDoc,
+        page: pageLayout.default(PLAIN_PAGE),
+      }),
+    },
+    async work({ tx, user, now, params, body, access, vault, actingAt, unchanged }) {
+      const paper = await findDocument(tx, params.id);
+      const business = await findBusiness(tx, paper.business_id);
+      const place = enterBusiness(access, business);
+      if (!maySee(access, paper, business)) throw noSuchDocument();
+      if (paper.ext.toLowerCase() !== 'docx') throw notWord();
+      unchanged();
+      const grant = actingAt(place);
+      const name =
+        (
+          await tx
+            .withSchema('office')
+            .table('shadow_users')
+            .where('id', user.userId)
+            .first<{ display_name: string } | undefined>('display_name')
+        )?.display_name ?? 'You';
+      // Read as a saved Word file is read, so an untouched paragraph is never shown as changed.
+      const inside = readingsOf(await editorToDocx(body.doc, body.page), 'docx').inside;
+      const trace = await liveTrace(tx, vault, paper, {
+        baseVersion: body.baseVersion,
+        inside,
+        who: { name, role: grant.role, at: now },
+      });
+      return { status: 200, body: trace };
+    },
+  }),
+
+  // Batch 35: the output side. The page as it will print, made from what is typed, on a letterhead if
+  // one is picked. Nothing is saved; the PDF is the same as a print of the paper once saved.
+  route({
+    method: 'post',
+    path: '/documents/:id/editable/pdf',
+    permission: 'office.document.edit',
+    kind: 'act',
+    input: { params: z.object({ id: input.id() }), body: outputBody },
+    async work({ tx, user, params, body, access, vault, unchanged }) {
+      const paper = await findDocument(tx, params.id);
+      const business = await findBusiness(tx, paper.business_id);
+      enterBusiness(access, business);
+      if (!maySee(access, paper, business)) throw noSuchDocument();
+      if (paper.ext.toLowerCase() !== 'docx') throw notWord();
+      unchanged();
+      const file = await outgoingFrom(
+        tx,
+        vault,
+        user.campusId,
+        { title: paper.title, ext: 'docx', bytes: await editorToDocx(body.doc, body.page) },
+        { letterheadId: body.letterheadId, format: 'pdf' },
+      );
+      return {
+        status: 200,
+        body: null,
+        file: { bytes: file.bytes, name: file.name, type: file.type },
+      };
+    },
+  }),
+
+  // Batch 35: the history trail, one version at a time, in order: what it changed, who, when, the note.
+  route({
+    method: 'get',
+    path: '/documents/:id/trail',
+    permission: 'office.document.view',
+    kind: 'read',
+    input: {
+      params: z.object({ id: input.id() }),
+      query: z.strictObject({
+        step: z.coerce
+          .number({ error: 'Pick a step of the trail.' })
+          .int({ error: 'Pick a step of the trail.' })
+          .min(1, { error: 'The trail starts at step 1.' })
+          .max(1_000_000)
+          .optional(),
+      }),
+    },
+    async work({ tx, params, query, access, vault }) {
+      const paper = await findDocument(tx, params.id);
+      const business = await findBusiness(tx, paper.business_id);
+      enterBusiness(access, business);
+      if (!maySee(access, paper, business)) throw noSuchDocument();
+      return { status: 200, body: await trailStep(tx, vault, paper, query.step) };
+    },
+  }),
+
   route({
     method: 'get',
     path: '/documents/:id/editable',
@@ -224,6 +335,32 @@ export const EDITOR_ROUTES: RouteDefinition[] = [
         },
       });
       return { status: 201, body: showArrival(made) };
+    },
+  }),
+
+  // Batch 35: the output side of a new paper, before it is saved to the Inbox.
+  route({
+    method: 'post',
+    path: '/inbox/written/pdf',
+    permission: 'office.inbox.add',
+    kind: 'act',
+    input: { body: outputBody },
+    async work({ tx, user, body, access, vault, unchanged }) {
+      const { place: office } = inboxPlace(access, user.campusId);
+      access.requireAt(office);
+      unchanged();
+      const file = await outgoingFrom(
+        tx,
+        vault,
+        user.campusId,
+        { title: 'New paper', ext: 'docx', bytes: await editorToDocx(body.doc, body.page) },
+        { letterheadId: body.letterheadId, format: 'pdf' },
+      );
+      return {
+        status: 200,
+        body: null,
+        file: { bytes: file.bytes, name: `${safeName('New paper')}.pdf`, type: file.type },
+      };
     },
   }),
 ];
