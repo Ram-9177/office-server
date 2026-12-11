@@ -6,6 +6,7 @@ import { CONNECTION_ROUTES } from './connections';
 import { DOCUMENT_ROUTES } from './documents';
 import { HISTORY_ROUTES } from './history';
 import { FILE_HISTORY_ROUTES } from './file-history';
+import { EDITOR_ROUTES } from './editor';
 import { PREVIEW_ROUTES } from './preview';
 import { OUTGOING_ROUTES } from './outgoing';
 import { FIT_ROUTES } from './fit';
@@ -65,6 +66,7 @@ export const OFFICE_ROUTES: readonly RouteDefinition[] = [
   ...HISTORY_ROUTES,
   ...FILE_HISTORY_ROUTES,
   ...PREVIEW_ROUTES,
+  ...EDITOR_ROUTES,
   ...OUTGOING_ROUTES,
   ...AGENT_ROUTES,
   ...SETTINGS_ROUTES,

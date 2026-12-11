@@ -33,6 +33,7 @@
     "staging:more": "ts-node scripts/admin/staging-story.ts --rest-only"
   },
   "dependencies": {
+    "docx": "9.16.2",
     "dotenv": "^18.0.10",
     "express": "^4.22.3",
     "jpeg-js": "^0.4.4",
