@@ -5,6 +5,7 @@ import { route, type RouteDefinition } from '../http/route';
 import { docxToEditor, NotAWordFile } from '../editor/read';
 import { editorDoc } from '../editor/shape';
 import { editorToDocx } from '../editor/write';
+import { pageLayout, PLAIN_PAGE } from '../editor/page';
 import { XmlRefused } from '../editor/xml';
 import { inboxPlace, showArrival, takeIn } from '../services/arrivals';
 import { enterBusiness, findBusiness } from '../services/businesses';
@@ -82,6 +83,7 @@ export const EDITOR_ROUTES: RouteDefinition[] = [
           // A stamped copy or a closed place is read here, never changed.
           canSave: paper.room === 'working',
           doc: opened.doc,
+          page: opened.page,
           warnings: opened.warnings,
         },
       };
@@ -99,6 +101,8 @@ export const EDITOR_ROUTES: RouteDefinition[] = [
         // The version the person opened: a save over someone else's newer one is refused.
         baseVersion: z.number().int().min(1).max(1_000_000),
         doc: editorDoc,
+        // The page; a save without it keeps a plain A4 page.
+        page: pageLayout.default(PLAIN_PAGE),
         note,
       }),
     },
@@ -122,12 +126,13 @@ export const EDITOR_ROUTES: RouteDefinition[] = [
           'Someone saved this paper after you opened it. Copy your changes, open it again, and add them.',
         );
       }
-      const bytes = await editorToDocx(body.doc);
+      const bytes = await editorToDocx(body.doc, body.page);
       // A Word file carries the moment it was written, so the same words never give the same bytes:
       // what is compared is the paper as the editor reads it, before and after.
       const asRead = (file: Buffer) => {
         try {
-          return JSON.stringify(docxToEditor(file).doc);
+          const read = docxToEditor(file);
+          return JSON.stringify([read.doc, read.page]);
         } catch {
           return null;
         }
@@ -188,6 +193,7 @@ export const EDITOR_ROUTES: RouteDefinition[] = [
             error: 'A title cannot hold \\ / : * ? " < > or |.',
           }),
         doc: editorDoc,
+        page: pageLayout.default(PLAIN_PAGE),
         private: z.boolean().default(false),
       }),
     },
@@ -201,7 +207,7 @@ export const EDITOR_ROUTES: RouteDefinition[] = [
           orgId: user.orgId,
           campusId: user.campusId,
           name: `${body.title}.docx`,
-          bytes: await editorToDocx(body.doc),
+          bytes: await editorToDocx(body.doc, body.page),
           by: user.userId,
           at: now,
           keepPrivate: body.private || !whole,

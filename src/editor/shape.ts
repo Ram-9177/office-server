@@ -77,7 +77,8 @@ export type EditorNode =
       attrs?: { colspan?: number; rowspan?: number; colwidth?: number[] | null };
       content: EditorNode[];
     }
-  | { type: 'horizontalRule' };
+  | { type: 'horizontalRule' }
+  | { type: 'pageBreak' };
 export type Alignment = z.infer<typeof alignment>;
 export type Inline = z.infer<typeof inline>;
 export type Mark = z.infer<typeof mark>;
@@ -117,6 +118,8 @@ const block: z.ZodType<EditorNode> = z.lazy(() =>
       content: z.array(tableRow).min(1).max(EDITOR_LIMITS.tableRows),
     }),
     z.strictObject({ type: z.literal('horizontalRule') }),
+    // A new page starts here (Batch 33).
+    z.strictObject({ type: z.literal('pageBreak') }),
   ]),
 );
 

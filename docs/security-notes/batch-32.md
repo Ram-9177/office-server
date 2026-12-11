@@ -45,3 +45,25 @@ real Word file, so versions, compare, Mark Final, the clean copy, print and sear
 
 Page breaks, margins, page numbers, header and footer, the letterhead; pictures and signatures. Until then,
 a Word paper with those parts opens with a plain warning before anyone saves over it.
+
+---
+
+# Batch 33 — the editor, part 2: the page (11 December 2026)
+
+Page size (A4 or Letter), way up, margins, a line at the top and the bottom of every page, page
+numbers ("Page 1 of 3"), and a new page anywhere. All of it written into the Word file's own page
+settings, so Word, print and the clean copy show the same page. No new library on the server; in the
+web app `@tiptap/core` 3.35.2 is now named directly (it was already installed with the editor).
+
+| Threat | Guard |
+|---|---|
+| Script or a link in the top or bottom line | They are plain text, at most 200 letters, control letters refused; written as text, never as a field or a link. |
+| Unknown page settings | The page is a strict list of choices; anything else is refused before a file is written. |
+| A Word file's header or footer used to attack the reader | Read by the same guarded XML reader (no DOCTYPE, no entities); only the words are kept. |
+
+Checked: a two-page paper written by the server turns into a PDF of two sideways A4 pages, each with
+its top line, bottom line and "Page n of 2". The browser walk found that the next letter typed
+replaced a new page just added; the button now leaves a line to write on after it (tested).
+
+The letterhead stays where it was: chosen when a paper is sent out (Batch 19), so one paper can go on
+any of the office's letterheads.
