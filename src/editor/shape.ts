@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PICTURE_LIMITS, PictureRefused, readPicture } from './picture';
 
 /**
  * The shape of a paper written in the app's own editor (Batch 32, Sri, 11 Dec 2026: "the user should
@@ -78,7 +79,17 @@ export type EditorNode =
       content: EditorNode[];
     }
   | { type: 'horizontalRule' }
-  | { type: 'pageBreak' };
+  | { type: 'pageBreak' }
+  | {
+      type: 'image';
+      attrs: {
+        src: string;
+        width: number;
+        align?: 'left' | 'center' | 'right' | null;
+        alt?: string | null;
+        signature?: boolean | null;
+      };
+    };
 export type Alignment = z.infer<typeof alignment>;
 export type Inline = z.infer<typeof inline>;
 export type Mark = z.infer<typeof mark>;
@@ -120,6 +131,24 @@ const block: z.ZodType<EditorNode> = z.lazy(() =>
     z.strictObject({ type: z.literal('horizontalRule') }),
     // A new page starts here (Batch 33).
     z.strictObject({ type: z.literal('pageBreak') }),
+    // A picture or a signature (Batch 34). Its bytes are checked in the paper's own check below.
+    z.strictObject({
+      type: z.literal('image'),
+      attrs: z.strictObject({
+        src: z.string().max(Math.ceil((PICTURE_LIMITS.bytes * 4) / 3) + 40, {
+          error: 'A picture can be at most 5 MB. Make it smaller and add it again.',
+        }),
+        width: z.number().int().min(PICTURE_LIMITS.minWidth).max(PICTURE_LIMITS.maxWidth),
+        align: z.enum(['left', 'center', 'right']).nullable().optional(),
+        alt: z
+          .string()
+          .max(150)
+          .refine((text) => ![...text].some((letter) => letter.charCodeAt(0) < 32))
+          .nullable()
+          .optional(),
+        signature: z.boolean().nullable().optional(),
+      }),
+    }),
   ]),
 );
 
@@ -158,6 +187,8 @@ export const editorDoc = z
   .strictObject({ type: z.literal('doc'), content: z.array(block).max(EDITOR_LIMITS.parts) })
   .superRefine((doc, ctx) => {
     let parts = 0;
+    let pictures = 0;
+    let pictureBytes = 0;
     const walk = (nodes: readonly unknown[], depth: number) => {
       if (depth > EDITOR_LIMITS.depth) {
         ctx.addIssue({
@@ -168,11 +199,28 @@ export const editorDoc = z
       }
       for (const node of nodes) {
         parts += 1;
+        const image = node as { type?: string; attrs?: { src?: string } };
+        if (image.type === 'image' && typeof image.attrs?.src === 'string') {
+          pictures += 1;
+          try {
+            pictureBytes += readPicture(image.attrs.src).bytes.length;
+          } catch (err) {
+            if (!(err instanceof PictureRefused)) throw err;
+            ctx.addIssue({ code: 'custom', message: err.message });
+          }
+        }
         const inner = (node as { content?: unknown[] }).content;
         if (Array.isArray(inner)) walk(inner, depth + 1);
       }
     };
     walk(doc.content, 0);
+    if (pictures > PICTURE_LIMITS.count)
+      ctx.addIssue({ code: 'custom', message: 'A paper can hold at most 20 pictures.' });
+    if (pictureBytes > PICTURE_LIMITS.totalBytes)
+      ctx.addIssue({
+        code: 'custom',
+        message: 'The pictures in this paper come to more than 20 MB. Use smaller pictures.',
+      });
     if (parts > EDITOR_LIMITS.parts) {
       ctx.addIssue({
         code: 'custom',

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Knex } from 'knex';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MATTER } from '../../src/db/seeds/businesses';
@@ -132,6 +134,53 @@ describe('what the editor refuses', () => {
       },
     });
     expect(bad.status).toBe(400);
+  });
+
+  it('a paper with pictures bigger than an ordinary request saves, and opens with them', async () => {
+    const noise = readFileSync(join(__dirname, '..', 'fixtures', 'noise.png'));
+    const src = `data:image/png;base64,${noise.toString('base64')}`;
+    const opened = (await as(PERSON.babu).get(`/documents/${made.paper}/editable`)) as {
+      body: { version: number };
+    };
+    const saved = await as(PERSON.babu).put(`/documents/${made.paper}/editable`, {
+      baseVersion: opened.body.version,
+      doc: {
+        type: 'doc',
+        content: [
+          { type: 'paragraph', content: [{ type: 'text', text: 'With the site photo' }] },
+          { type: 'image', attrs: { src, width: 300 } },
+        ],
+      },
+    });
+    expect(saved.status).toBe(201);
+    const again = (await as(PERSON.babu).get(`/documents/${made.paper}/editable`)) as {
+      body: { doc: { content: { type: string; attrs?: { src?: string } }[] } };
+    };
+    const image = again.body.doc.content.find((n) => n.type === 'image');
+    expect(image?.attrs?.src).toBe(src);
+  });
+
+  it('a GIF passed off as a PNG is refused with a sentence, and nothing is saved', async () => {
+    const gif = readFileSync(join(__dirname, '..', 'fixtures', 'dot.gif'));
+    const bad = await as(PERSON.babu).put(`/documents/${made.paper}/editable`, {
+      baseVersion: 1,
+      doc: {
+        type: 'doc',
+        content: [
+          {
+            type: 'image',
+            attrs: { src: `data:image/png;base64,${gif.toString('base64')}`, width: 100 },
+          },
+        ],
+      },
+    });
+    expect(bad.status).toBe(400);
+    expect(JSON.stringify(bad.body)).toContain('not really');
+  });
+
+  it('other routes still take only a small request', async () => {
+    const big = await as(PERSON.babu).post('/inbox/notes', { words: 'x'.repeat(200_000) });
+    expect(big.status).toBe(413);
   });
 
   it('a part that is not allowed (a script, raw HTML, an unknown mark) is refused before anything is written', async () => {

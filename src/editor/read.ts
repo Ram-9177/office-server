@@ -9,6 +9,8 @@ import {
   type Mark,
 } from './shape';
 import { MARGINS, PAGE_SIZES, PLAIN_PAGE, type PageLayout } from './page';
+import { addressOf, PICTURE_LIMITS, pictureOf } from './picture';
+import { SIGNATURE } from './write';
 import { childNamed, childrenNamed, findFirst, isElement, parseXml, type XmlElement } from './xml';
 
 // The two parts of a Word file the editor reads.
@@ -34,7 +36,8 @@ export interface Opened {
 export class NotAWordFile extends Error {}
 
 const WARN = {
-  picture: 'Pictures in this paper are not shown in the editor yet. Saving here leaves them out.',
+  picture:
+    'Some pictures in this paper are not PNG or JPEG, or are over 5 MB, so the editor cannot show them. Saving here leaves them out.',
   textBox: 'Text boxes and shapes are not shown in the editor yet. Saving here leaves them out.',
   other:
     'Some parts of this paper (such as fields or embedded objects) are not shown in the editor.',
@@ -99,7 +102,46 @@ function marksOf(rPr: XmlElement | undefined): Mark[] {
 const sameMarks = (a: Mark[] | undefined, b: Mark[] | undefined) =>
   JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
 
-function inlineOf(p: XmlElement, warn: Set<string>, breaks: { page: boolean }): Inline[] {
+/** The pictures of the file being read: a relationship id to its bytes (set by docxToEditor). */
+let mediaOf: (id: string) => Buffer | undefined = () => undefined;
+
+/** A drawing in a Word run as the editor's picture, or null when it cannot be shown. */
+function pictureNode(drawing: XmlElement): EditorNode | null {
+  const blip = findFirst(drawing, 'a:blip');
+  const bytes = mediaOf(blip?.attrs['r:embed'] ?? '');
+  if (bytes === undefined || bytes.length > PICTURE_LIMITS.bytes) return null;
+  const picture = pictureOf(bytes);
+  if (picture === null) return null;
+  const extent = findFirst(drawing, 'wp:extent');
+  // Word measures in EMU: 9525 to a screen pixel.
+  const shown = Math.round(Number(extent?.attrs.cx ?? picture.width * 9525) / 9525);
+  const width = Math.min(
+    PICTURE_LIMITS.maxWidth,
+    Math.max(PICTURE_LIMITS.minWidth, Number.isFinite(shown) ? shown : picture.width),
+  );
+  const named = findFirst(drawing, 'wp:docPr');
+  const signature = named?.attrs.descr === SIGNATURE || named?.attrs.name === SIGNATURE;
+  const alt = (named?.attrs.title ?? (signature ? '' : (named?.attrs.descr ?? '')))
+    .split('')
+    .map((letter) => (letter.charCodeAt(0) < 32 ? ' ' : letter))
+    .join('')
+    .slice(0, 150);
+  return {
+    type: 'image',
+    attrs: {
+      src: addressOf(picture),
+      width,
+      ...(alt === '' ? {} : { alt }),
+      ...(signature ? { signature: true } : {}),
+    },
+  };
+}
+
+function inlineOf(
+  p: XmlElement,
+  warn: Set<string>,
+  breaks: { page: boolean; pictures: EditorNode[] },
+): Inline[] {
   const out: Inline[] = [];
   const push = (text: string, marks: Mark[]) => {
     if (text === '') return;
@@ -124,7 +166,11 @@ function inlineOf(p: XmlElement, warn: Set<string>, breaks: { page: boolean }): 
             else if (part.name === 'w:br' || part.name === 'w:cr') {
               if (part.attrs['w:type'] === 'page') breaks.page = true;
               else out.push({ type: 'hardBreak' });
-            } else if (part.name === 'w:drawing' || part.name === 'w:pict') warn.add(WARN.picture);
+            } else if (part.name === 'w:drawing') {
+              const picture = pictureNode(part);
+              if (picture === null) warn.add(WARN.picture);
+              else breaks.pictures.push(picture);
+            } else if (part.name === 'w:pict') warn.add(WARN.picture);
             else if (part.name === 'mc:AlternateContent') warn.add(WARN.textBox);
             else if (part.name === 'w:object') warn.add(WARN.other);
           }
@@ -155,16 +201,18 @@ interface Para {
   /** A new page starts before or after this paragraph. */
   breakBefore: boolean;
   breakAfter: boolean;
+  /** Pictures in the paragraph, placed after its words, aligned as it was. */
+  pictures: EditorNode[];
 }
 
 function paragraphOf(p: XmlElement, numbering: Map<string, boolean[]>, warn: Set<string>): Para {
   const pPr = childNamed(p, 'w:pPr');
   const style = childNamed(pPr ?? p, 'w:pStyle')?.attrs['w:val'] ?? '';
   const align = ALIGN[childNamed(pPr ?? p, 'w:jc')?.attrs['w:val'] ?? ''];
-  const breaks = { page: false };
+  const breaks = { page: false, pictures: [] as EditorNode[] };
   const content = inlineOf(p, warn, breaks);
   const before = on(childNamed(pPr ?? p, 'w:pageBreakBefore'));
-  const marks = { breakBefore: before, breakAfter: breaks.page };
+  const marks = { breakBefore: before, breakAfter: breaks.page, pictures: breaks.pictures };
   const textAlign = align === undefined || align === 'left' ? undefined : align;
   const heading = /^(?:Heading([1-9])|Title)$/i.exec(style);
   let node: EditorNode;
@@ -209,7 +257,7 @@ function withLists(paras: Para[]): EditorNode[] {
         continue;
       }
       if (here.list.ordered !== first.ordered && items.length > 0) break;
-      items.push({ type: 'listItem', content: [here.node] });
+      items.push({ type: 'listItem', content: [here.node, ...here.pictures] });
       i += 1;
     }
     return { type: first.ordered ? 'orderedList' : 'bulletList', content: items };
@@ -220,7 +268,16 @@ function withLists(paras: Para[]): EditorNode[] {
       if (here.breakBefore) out.push({ type: 'pageBreak' });
       // A paragraph that only holds a page break is the page break.
       const empty = here.node.type === 'paragraph' && here.node.content === undefined;
-      if (!(empty && here.breakAfter)) out.push(here.node);
+      if (!(empty && (here.breakAfter || here.pictures.length > 0))) out.push(here.node);
+      const align =
+        here.node.type === 'paragraph' || here.node.type === 'heading'
+          ? here.node.attrs?.textAlign
+          : undefined;
+      for (const picture of here.pictures) {
+        if (picture.type === 'image' && (align === 'center' || align === 'right'))
+          picture.attrs.align = align;
+        out.push(picture);
+      }
       if (here.breakAfter) out.push({ type: 'pageBreak' });
       i += 1;
     } else {
@@ -337,7 +394,8 @@ export function docxToEditor(bytes: Buffer): Opened {
         name === DOCUMENT ||
         name === NUMBERING ||
         name === RELATIONS ||
-        /^word\/(?:header|footer)\d{0,3}\.xml$/.test(name),
+        /^word\/(?:header|footer)\d{0,3}\.xml$/.test(name) ||
+        /^word\/media\/[^/]+\.(?:png|jpe?g)$/i.test(name),
     );
   } catch {
     throw new NotAWordFile('This file could not be opened as a Word file.');
@@ -348,6 +406,11 @@ export function docxToEditor(bytes: Buffer): Opened {
   const bodyEl = findFirst(root, 'w:body');
   if (bodyEl === undefined) throw new NotAWordFile('This file has no Word body.');
   const warn = new Set<string>();
+  const targets = relationsOf(parts);
+  mediaOf = (id) => {
+    const target = targets.get(id);
+    return target === undefined ? undefined : parts.get(wordPart(target));
+  };
   const content = blocksOf(bodyEl, numberingOf(parts), warn);
   return {
     doc: { type: 'doc', content: content.length > 0 ? content : [{ type: 'paragraph' }] },
@@ -415,6 +478,19 @@ const nearest = <K extends string>(table: Record<K, number>, value: number): K =
     Math.abs(table[key] - value) < Math.abs(table[best] - value) ? key : best,
   );
 
+/** The body's relationships: an id to the part it points at. */
+function relationsOf(parts: Map<string, Buffer>): Map<string, string> {
+  const targets = new Map<string, string>();
+  const rels = parts.get(RELATIONS);
+  if (rels === undefined) return targets;
+  for (const rel of childrenNamed(
+    findFirst(parseXml(rels.toString('utf8')), 'Relationships') ?? parseXml('<x/>'),
+    'Relationship',
+  ))
+    targets.set(rel.attrs.Id ?? '', rel.attrs.Target ?? '');
+  return targets;
+}
+
 /** The name inside the zip of a part a relationship points at. */
 const wordPart = (target: string) => 'word/' + target.replace(/^\/?word\//, '');
 
@@ -439,14 +515,7 @@ function pageOf(body: XmlElement, parts: Map<string, Buffer>): PageLayout {
     footer: '',
     pageNumbers: false,
   };
-  const rels = parts.get(RELATIONS);
-  if (rels === undefined) return page;
-  const targets = new Map<string, string>();
-  for (const rel of childrenNamed(
-    findFirst(parseXml(rels.toString('utf8')), 'Relationships') ?? parseXml('<x/>'),
-    'Relationship',
-  ))
-    targets.set(rel.attrs.Id ?? '', rel.attrs.Target ?? '');
+  const targets = relationsOf(parts);
   for (const kind of ['header', 'footer'] as const) {
     const refs = childrenNamed(sect, `w:${kind}Reference`);
     const ref = refs.find((r) => r.attrs['w:type'] === 'default') ?? refs[0];
