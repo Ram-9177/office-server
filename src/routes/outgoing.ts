@@ -63,14 +63,44 @@ export async function outgoingFile(
     /** Batch 19: each paragraph's alignment, as the person saw it in the look before printing. */
     align?: (Align | null)[] | null;
   },
-): Promise<{
+): Promise<OutgoingFile> {
+  return outgoingFrom(
+    tx,
+    vault,
+    campusId,
+    {
+      title: paper.title,
+      ext: paper.ext,
+      bytes: await vault.read(paper.vault_item_id),
+    },
+    ask,
+  );
+}
+
+export interface OutgoingFile {
   bytes: Buffer;
   ext: string;
   letterheadName: string | null;
   name: string;
   type: string;
-}> {
-  let bytes = await cleanFile(await vault.read(paper.vault_item_id), paper.ext);
+}
+
+/**
+ * The same, from a file's bytes (Batch 35): the editor's output side shows what is typed, before it is
+ * saved, exactly as a print of the saved paper would go out.
+ */
+export async function outgoingFrom(
+  tx: Parameters<typeof documents>[0],
+  vault: Vault,
+  campusId: string,
+  paper: { title: string; ext: string; bytes: Buffer },
+  ask: {
+    letterheadId: string | null;
+    format: 'pdf' | 'docx';
+    align?: (Align | null)[] | null;
+  },
+): Promise<OutgoingFile> {
+  let bytes = await cleanFile(paper.bytes, paper.ext);
   let ext = paper.ext.toLowerCase();
   let letterheadName: string | null = null;
   if (ask.letterheadId !== null) {
