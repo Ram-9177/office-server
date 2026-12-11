@@ -28,6 +28,14 @@ Read this at the start of every sitting. **Keep it true:** change it at the end 
   checked one by one (`security-notes/batch-21.md`): sign-out ends every pass, limits on sign-in, calls
   and costly work, a daily and monthly AI cap, a Content Security Policy and the other headers on every
   nginx answer, and CloudFront in front (`deploy/CLOUDFRONT.md`).
+- **Batches 32 to 34 merged into `development` (11 Dec, Sri's yes):** server #32 to #34, web app #28 to #31,
+  and web app #29 (Chairman polish).
+- **Batch 35 (11 Dec)** on `feat/batch-35-two-sides`, cut from `development`: the editor with two sides.
+  Writing beside the page as it will print (made by LibreOffice from what is typed, on a letterhead if
+  picked), the trace (unsaved changes word by word, who wrote each paragraph, each on or off; "someone
+  saved after you opened it" at once) and the history trail (every version in order, step or play).
+  Two papers side by side, each with its own save. Server 1,022 tests, web app 698. A real-browser walk
+  of 51 checks. See `security-notes/batch-35.md`.
 - **Batch 13** reads scans by OCR, PDFs, and old .doc/.xls/.ppt files with the server's own programs;
   brings old files in from Legacy; merges exact twins. It also made the outside AI door read-only again
   (it could file, tag and write register lines).

@@ -126,6 +126,9 @@ describe('the trace: what you changed and have not saved, and who wrote the rest
     expect(sub).toMatchObject({ status: 'changed', by: { how: 'unsaved', name: 'Babu' } });
     expect(sub?.runs.find((r) => r.change === 'added')?.text).toContain('Guntur');
     expect(sub?.runs.find((r) => r.change === 'same')?.text).toContain('Sub: hostel land');
+    // Only what was typed is marked: a comma after a word does not make the word new.
+    expect(sub?.runs.some((r) => r.change === 'removed')).toBe(false);
+    expect(sub?.runs.find((r) => r.change === 'added')?.text.trim()).toBe(', Guntur');
 
     const gone = trace.paragraphs.find((p) => p.text === 'We ask for a meeting.');
     expect(gone).toMatchObject({ status: 'removed', index: null, by: { how: 'unsaved' } });

@@ -324,10 +324,15 @@ function carryRemoved(
   return out;
 }
 
+// Punctuation breaks off only at a word's edge: "2,20,000" and "3.5" stay whole.
+const WORD_BREAKS = /(\s+|[,.;:!?)"”](?=\s|$)|(?<=\s|^)[("“])/;
+
 /** The words that changed inside one paragraph: kept, added and removed runs, in reading order. */
 export function wordDiff(before: string, after: string): Run[] {
-  const a = before.split(/(\s+)/).filter((t) => t !== '');
-  const b = after.split(/(\s+)/).filter((t) => t !== '');
+  // Spaces and punctuation are tokens of their own (Batch 35): a comma typed after a word marks the
+  // comma, not the word.
+  const a = before.split(WORD_BREAKS).filter((t) => t !== '');
+  const b = after.split(WORD_BREAKS).filter((t) => t !== '');
   if (a.length * b.length > 250_000) {
     return [
       { text: before, change: 'removed' },
