@@ -96,16 +96,55 @@ describe('writing a paper in the app, with no Word anywhere', () => {
 });
 
 describe('what the editor refuses', () => {
-  it('a part that is not allowed (a script, raw HTML, an unknown mark) is refused before anything is written', async () => {
-    const bad = await as(PERSON.babu).put(`/documents/${made.paper}/editable`, {
+  it('the page alone is a change: size, way up, margins, top and bottom lines and page numbers are kept', async () => {
+    const page = {
+      size: 'A4',
+      orientation: 'landscape',
+      margins: 'wide',
+      header: 'Confidential',
+      footer: 'Chairman’s Office',
+      pageNumbers: true,
+    };
+    const saved = await as(PERSON.babu).put(`/documents/${made.paper}/editable`, {
       baseVersion: 2,
+      doc: say('To the Collector', 'Sub: hostel land at Chebrolu'),
+      page,
+    });
+    expect(saved.status).toBe(201);
+    const opened = (await as(PERSON.babu).get(`/documents/${made.paper}/editable`)) as {
+      body: { page: unknown; version: number };
+    };
+    expect(opened.body.page).toEqual(page);
+    expect(opened.body.version).toBe(3);
+  });
+
+  it('a top line with a link or control letters is refused', async () => {
+    const bad = await as(PERSON.babu).put(`/documents/${made.paper}/editable`, {
+      baseVersion: 3,
+      doc: say('x'),
+      page: {
+        size: 'A4',
+        orientation: 'portrait',
+        margins: 'normal',
+        header: 'a\u0001',
+        footer: '',
+        pageNumbers: false,
+      },
+    });
+    expect(bad.status).toBe(400);
+  });
+
+  it('a part that is not allowed (a script, raw HTML, an unknown mark) is refused before anything is written', async () => {
+    const count = async () =>
+      ((await as(PERSON.babu).get(`/documents/${made.paper}`)).body as { versions: unknown[] })
+        .versions.length;
+    const before = await count();
+    const bad = await as(PERSON.babu).put(`/documents/${made.paper}/editable`, {
+      baseVersion: 3,
       doc: { type: 'doc', content: [{ type: 'html', text: '<script>alert(1)</script>' }] },
     });
     expect(bad.status).toBe(400);
-    const card = (await as(PERSON.babu).get(`/documents/${made.paper}`)).body as {
-      versions: unknown[];
-    };
-    expect(card.versions).toHaveLength(2);
+    expect(await count()).toBe(before);
   });
 
   it('a Confidential paper does not open in the editor for someone not named for it', async () => {

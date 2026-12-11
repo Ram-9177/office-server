@@ -8,11 +8,13 @@ import {
   type Inline,
   type Mark,
 } from './shape';
+import { MARGINS, PAGE_SIZES, PLAIN_PAGE, type PageLayout } from './page';
 import { childNamed, childrenNamed, findFirst, isElement, parseXml, type XmlElement } from './xml';
 
 // The two parts of a Word file the editor reads.
 const DOCUMENT = 'word/document.xml';
 const NUMBERING = 'word/numbering.xml';
+const RELATIONS = 'word/_rels/document.xml.rels';
 
 /**
  * Opens a Word file in the app's editor (Batch 32): headings, paragraphs, bold, italic, underline,
@@ -23,6 +25,8 @@ const NUMBERING = 'word/numbering.xml';
 
 export interface Opened {
   doc: EditorDoc;
+  /** The page: size, way up, margins, top and bottom lines, page numbers (Batch 33). */
+  page: PageLayout;
   /** Plain sentences, one per kind of part the editor does not show yet. */
   warnings: string[];
 }
@@ -32,7 +36,6 @@ export class NotAWordFile extends Error {}
 const WARN = {
   picture: 'Pictures in this paper are not shown in the editor yet. Saving here leaves them out.',
   textBox: 'Text boxes and shapes are not shown in the editor yet. Saving here leaves them out.',
-  pageBreak: 'Page breaks are not kept by the editor yet. Saving here joins the pages.',
   other:
     'Some parts of this paper (such as fields or embedded objects) are not shown in the editor.',
 } as const;
@@ -96,7 +99,7 @@ function marksOf(rPr: XmlElement | undefined): Mark[] {
 const sameMarks = (a: Mark[] | undefined, b: Mark[] | undefined) =>
   JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
 
-function inlineOf(p: XmlElement, warn: Set<string>): Inline[] {
+function inlineOf(p: XmlElement, warn: Set<string>, breaks: { page: boolean }): Inline[] {
   const out: Inline[] = [];
   const push = (text: string, marks: Mark[]) => {
     if (text === '') return;
@@ -119,7 +122,7 @@ function inlineOf(p: XmlElement, warn: Set<string>): Inline[] {
               push(part.children.filter((c): c is string => typeof c === 'string').join(''), marks);
             else if (part.name === 'w:tab') push('\t', marks);
             else if (part.name === 'w:br' || part.name === 'w:cr') {
-              if (part.attrs['w:type'] === 'page') warn.add(WARN.pageBreak);
+              if (part.attrs['w:type'] === 'page') breaks.page = true;
               else out.push({ type: 'hardBreak' });
             } else if (part.name === 'w:drawing' || part.name === 'w:pict') warn.add(WARN.picture);
             else if (part.name === 'mc:AlternateContent') warn.add(WARN.textBox);
@@ -149,13 +152,19 @@ function inlineOf(p: XmlElement, warn: Set<string>): Inline[] {
 interface Para {
   node: EditorNode;
   list: ListLevel | null;
+  /** A new page starts before or after this paragraph. */
+  breakBefore: boolean;
+  breakAfter: boolean;
 }
 
 function paragraphOf(p: XmlElement, numbering: Map<string, boolean[]>, warn: Set<string>): Para {
   const pPr = childNamed(p, 'w:pPr');
   const style = childNamed(pPr ?? p, 'w:pStyle')?.attrs['w:val'] ?? '';
   const align = ALIGN[childNamed(pPr ?? p, 'w:jc')?.attrs['w:val'] ?? ''];
-  const content = inlineOf(p, warn);
+  const breaks = { page: false };
+  const content = inlineOf(p, warn, breaks);
+  const before = on(childNamed(pPr ?? p, 'w:pageBreakBefore'));
+  const marks = { breakBefore: before, breakAfter: breaks.page };
   const textAlign = align === undefined || align === 'left' ? undefined : align;
   const heading = /^(?:Heading([1-9])|Title)$/i.exec(style);
   let node: EditorNode;
@@ -175,10 +184,11 @@ function paragraphOf(p: XmlElement, numbering: Map<string, boolean[]>, warn: Set
   }
   const numPr = pPr === undefined ? undefined : childNamed(pPr, 'w:numPr');
   const numId = numPr === undefined ? undefined : childNamed(numPr, 'w:numId')?.attrs['w:val'];
-  if (numPr === undefined || numId === undefined || numId === '0') return { node, list: null };
+  if (numPr === undefined || numId === undefined || numId === '0')
+    return { node, list: null, ...marks };
   const level = Math.min(Number(childNamed(numPr, 'w:ilvl')?.attrs['w:val'] ?? 0), 8);
   const ordered = numbering.get(numId)?.[level] ?? false;
-  return { node, list: { numId, level, ordered } };
+  return { node, list: { numId, level, ordered }, ...marks };
 }
 
 /** Consecutive list paragraphs become one list, nested by their level. */
@@ -207,7 +217,11 @@ function withLists(paras: Para[]): EditorNode[] {
   while (i < paras.length) {
     const here = paras[i]!;
     if (here.list === null) {
-      out.push(here.node);
+      if (here.breakBefore) out.push({ type: 'pageBreak' });
+      // A paragraph that only holds a page break is the page break.
+      const empty = here.node.type === 'paragraph' && here.node.content === undefined;
+      if (!(empty && here.breakAfter)) out.push(here.node);
+      if (here.breakAfter) out.push({ type: 'pageBreak' });
       i += 1;
     } else {
       out.push(build(here.list.level));
@@ -317,7 +331,14 @@ function tableOf(
 export function docxToEditor(bytes: Buffer): Opened {
   let parts: Map<string, Buffer>;
   try {
-    parts = readZip(bytes, (name) => name === 'word/document.xml' || name === 'word/numbering.xml');
+    parts = readZip(
+      bytes,
+      (name) =>
+        name === DOCUMENT ||
+        name === NUMBERING ||
+        name === RELATIONS ||
+        /^word\/(?:header|footer)\d{0,3}\.xml$/.test(name),
+    );
   } catch {
     throw new NotAWordFile('This file could not be opened as a Word file.');
   }
@@ -330,6 +351,111 @@ export function docxToEditor(bytes: Buffer): Opened {
   const content = blocksOf(bodyEl, numberingOf(parts), warn);
   return {
     doc: { type: 'doc', content: content.length > 0 ? content : [{ type: 'paragraph' }] },
+    page: pageOf(bodyEl, parts),
     warnings: [...warn],
   };
+}
+
+/** The words of a header or footer, without the page number Word fills in. */
+function wordsOf(xml: Buffer): { text: string; pageNumbers: boolean } {
+  const root = parseXml(acceptWordChanges(xml.toString('utf8')));
+  const lines: string[] = [];
+  let pageNumbers = false;
+  let inField = false; // between a field's "separate" and "end", Word's own result
+  let code = '';
+  const walk = (el: XmlElement, line: string[]) => {
+    for (const child of el.children) {
+      if (!isElement(child)) continue;
+      if (child.name === 'w:fldSimple') {
+        if (/\b(?:PAGE|NUMPAGES)\b/.test(child.attrs['w:instr'] ?? '')) pageNumbers = true;
+        continue;
+      }
+      if (child.name === 'w:fldChar') {
+        const kind = child.attrs['w:fldCharType'];
+        if (kind === 'begin') code = '';
+        if (kind === 'separate') {
+          if (/\b(?:PAGE|NUMPAGES)\b/.test(code)) pageNumbers = true;
+          inField = true;
+        }
+        if (kind === 'end') inField = false;
+        continue;
+      }
+      if (child.name === 'w:instrText') {
+        code += child.children.filter((c): c is string => typeof c === 'string').join('');
+        if (/\b(?:PAGE|NUMPAGES)\b/.test(code)) pageNumbers = true;
+        continue;
+      }
+      if (child.name === 'w:t') {
+        if (!inField)
+          line.push(child.children.filter((c): c is string => typeof c === 'string').join(''));
+        continue;
+      }
+      if (child.name === 'w:p') {
+        const here: string[] = [];
+        walk(child, here);
+        lines.push(here.join(''));
+        continue;
+      }
+      walk(child, line);
+    }
+  };
+  walk(root, []);
+  let text = lines
+    .map((l) => l.trim())
+    .filter((l) => l !== '')
+    .join(' ');
+  // Our own footer says "Page 1 of 2"; the words around the numbers are not the footer.
+  if (pageNumbers)
+    text = text.replace(/\s*\bPage\s+of\b\s*$/i, '').replace(/^\s*Page\s+of\s*$/i, '');
+  return { text: text.slice(0, 200), pageNumbers };
+}
+
+const nearest = <K extends string>(table: Record<K, number>, value: number): K =>
+  (Object.keys(table) as K[]).reduce((best, key) =>
+    Math.abs(table[key] - value) < Math.abs(table[best] - value) ? key : best,
+  );
+
+/** The name inside the zip of a part a relationship points at. */
+const wordPart = (target: string) => 'word/' + target.replace(/^\/?word\//, '');
+
+/** The page of the body's last section: size, way up, margins, header, footer. */
+function pageOf(body: XmlElement, parts: Map<string, Buffer>): PageLayout {
+  const sect = childNamed(body, 'w:sectPr');
+  if (sect === undefined) return { ...PLAIN_PAGE };
+  const size = childNamed(sect, 'w:pgSz');
+  const w = Number(size?.attrs['w:w'] ?? PAGE_SIZES.A4.width);
+  const h = Number(size?.attrs['w:h'] ?? PAGE_SIZES.A4.height);
+  const landscape = size?.attrs['w:orient'] === 'landscape' || w > h;
+  const short = Math.min(w, h);
+  const margin = Number(childNamed(sect, 'w:pgMar')?.attrs['w:left'] ?? MARGINS.normal);
+  const page: PageLayout = {
+    size:
+      Math.abs(short - PAGE_SIZES.Letter.width) < Math.abs(short - PAGE_SIZES.A4.width)
+        ? 'Letter'
+        : 'A4',
+    orientation: landscape ? 'landscape' : 'portrait',
+    margins: nearest(MARGINS, Number.isFinite(margin) ? margin : MARGINS.normal),
+    header: '',
+    footer: '',
+    pageNumbers: false,
+  };
+  const rels = parts.get(RELATIONS);
+  if (rels === undefined) return page;
+  const targets = new Map<string, string>();
+  for (const rel of childrenNamed(
+    findFirst(parseXml(rels.toString('utf8')), 'Relationships') ?? parseXml('<x/>'),
+    'Relationship',
+  ))
+    targets.set(rel.attrs.Id ?? '', rel.attrs.Target ?? '');
+  for (const kind of ['header', 'footer'] as const) {
+    const refs = childrenNamed(sect, `w:${kind}Reference`);
+    const ref = refs.find((r) => r.attrs['w:type'] === 'default') ?? refs[0];
+    const target = targets.get(ref?.attrs['r:id'] ?? '');
+    const file = target === undefined ? undefined : parts.get(wordPart(target));
+    if (file === undefined) continue;
+    const words = wordsOf(file);
+    page[kind] = words.text;
+    if (words.pageNumbers) page.pageNumbers = true;
+  }
+  return page;
 }

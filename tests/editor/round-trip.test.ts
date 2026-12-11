@@ -1,3 +1,4 @@
+import { pageLayout, PLAIN_PAGE } from '../../src/editor/page';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { docxToEditor } from '../../src/editor/read';
@@ -249,5 +250,54 @@ describe('what the editor refuses', () => {
         '<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a SYSTEM "file:///etc/passwd">]><x>&a;</x>',
       ),
     ).toThrow(XmlRefused);
+  });
+});
+
+describe('the page (Batch 33)', () => {
+  const words = (text: string) => ({
+    type: 'paragraph' as const,
+    content: [{ type: 'text' as const, text }],
+  });
+
+  it('keeps page breaks, size, way up, margins, top and bottom lines and page numbers', async () => {
+    const doc = editorDoc.parse({
+      type: 'doc',
+      content: [words('Page one'), { type: 'pageBreak' }, words('Page two')],
+    });
+    const page = pageLayout.parse({
+      size: 'Letter',
+      orientation: 'landscape',
+      margins: 'narrow',
+      header: "Chairman's Office — Confidential",
+      footer: 'St. Mary’s Group',
+      pageNumbers: true,
+    });
+    const bytes = await editorToDocx(doc, page);
+    const back = docxToEditor(bytes);
+    expect(back.doc.content.map((n) => n.type)).toEqual(['paragraph', 'pageBreak', 'paragraph']);
+    expect(back.page).toEqual(page);
+    expect(back.warnings).toEqual([]);
+  });
+
+  it('a paper with no page settings opens as plain A4', async () => {
+    const back = docxToEditor(
+      await editorToDocx(editorDoc.parse({ type: 'doc', content: [words('x')] })),
+    );
+    expect(back.page).toEqual(PLAIN_PAGE);
+  });
+
+  it('page numbers alone come back with an empty footer', async () => {
+    const page = { ...PLAIN_PAGE, pageNumbers: true };
+    const back = docxToEditor(
+      await editorToDocx(editorDoc.parse({ type: 'doc', content: [words('x')] }), page),
+    );
+    expect(back.page).toEqual(page);
+  });
+
+  it('refuses a top line too long, or with control letters, and unknown settings', () => {
+    expect(pageLayout.safeParse({ ...PLAIN_PAGE, header: 'x'.repeat(201) }).success).toBe(false);
+    expect(pageLayout.safeParse({ ...PLAIN_PAGE, footer: 'a\u0007b' }).success).toBe(false);
+    expect(pageLayout.safeParse({ ...PLAIN_PAGE, size: 'A3' }).success).toBe(false);
+    expect(pageLayout.safeParse({ ...PLAIN_PAGE, link: 'http://x' }).success).toBe(false);
   });
 });

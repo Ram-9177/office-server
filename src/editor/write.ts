@@ -2,6 +2,11 @@ import {
   AlignmentType,
   BorderStyle,
   Document,
+  Footer,
+  Header,
+  PageBreak,
+  PageNumber,
+  PageOrientation,
   HeadingLevel,
   LevelFormat,
   Packer,
@@ -14,6 +19,7 @@ import {
   type IParagraphOptions,
   type ParagraphChild,
 } from 'docx';
+import { MARGINS, PAGE_SIZES, PLAIN_PAGE, type PageLayout } from './page';
 import type { Alignment, EditorDoc, EditorNode, Inline } from './shape';
 
 /**
@@ -96,6 +102,9 @@ function blocksOf(
         out.push(new Paragraph(options));
         break;
       }
+      case 'pageBreak':
+        out.push(new Paragraph({ children: [new PageBreak()] }));
+        break;
       case 'heading':
         out.push(
           new Paragraph({
@@ -175,8 +184,31 @@ const levels = (format: 'bullet' | 'number') =>
   }));
 
 /** The editor's paper as the bytes of a .docx file. */
-export async function editorToDocx(doc: EditorDoc): Promise<Buffer> {
+export async function editorToDocx(doc: EditorDoc, page: PageLayout = PLAIN_PAGE): Promise<Buffer> {
   listNumber = 0;
+  const size = PAGE_SIZES[page.size];
+  const margin = MARGINS[page.margins];
+  const small = { size: 18, color: '555B66' } as const;
+  const footer: Paragraph[] = [];
+  if (page.footer !== '')
+    footer.push(
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        children: [new TextRun({ text: page.footer, ...small })],
+      }),
+    );
+  if (page.pageNumbers)
+    footer.push(
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        children: [
+          new TextRun({
+            children: ['Page ', PageNumber.CURRENT, ' of ', PageNumber.TOTAL_PAGES],
+            ...small,
+          }),
+        ],
+      }),
+    );
   const file = new Document({
     styles: { default: { document: { run: { font: 'Calibri', size: 22 } } } },
     numbering: {
@@ -185,7 +217,40 @@ export async function editorToDocx(doc: EditorDoc): Promise<Buffer> {
         { reference: NUMBERS, levels: levels('number') },
       ],
     },
-    sections: [{ children: blocksOf(doc.content) }],
+    sections: [
+      {
+        properties: {
+          page: {
+            // docx turns the page itself for landscape: the size is given upright.
+            size: {
+              width: size.width,
+              height: size.height,
+              orientation:
+                page.orientation === 'landscape'
+                  ? PageOrientation.LANDSCAPE
+                  : PageOrientation.PORTRAIT,
+            },
+            margin: { top: margin, bottom: margin, left: margin, right: margin },
+          },
+        },
+        ...(page.header === ''
+          ? {}
+          : {
+              headers: {
+                default: new Header({
+                  children: [
+                    new Paragraph({
+                      alignment: AlignmentType.CENTER,
+                      children: [new TextRun({ text: page.header, ...small })],
+                    }),
+                  ],
+                }),
+              },
+            }),
+        ...(footer.length === 0 ? {} : { footers: { default: new Footer({ children: footer }) } }),
+        children: blocksOf(doc.content),
+      },
+    ],
   });
   return Packer.toBuffer(file);
 }
