@@ -16,6 +16,7 @@ Order of work: `docs/build-plan/00_Plan_on_one_page.md`. Where the build stands:
 - Express 4 · PostgreSQL 16 (`docker-compose.yml` in this repo) · Knex 3 with the `pg` driver
 - zod for every input · jsonwebtoken (RS256 only) for passes · dotenv (`.env` local, never committed)
 - Vitest + supertest against a real test database · nodemon + ts-node for the dev server · autocannon for load
+- `docx` (Word files written by the office's own editor; Sri's yes, 11 Dec 2026, for Nihal's review)
 - Node's own modules for the rest: `crypto` (fingerprints, passwords, tokens), `zlib` (reading Word and
   Excel files), `fetch` (Microsoft Graph, mail, AI). No new package without a yes.
 
