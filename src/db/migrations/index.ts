@@ -29,6 +29,7 @@ import * as security from './20261206150000_security';
 import * as passwordResets from './20261208120000_password_resets';
 import * as mobile from './20261208140000_mobile';
 import * as firstPasswordExpiry from './20261210110000_first_password_expiry';
+import * as noAuthenticator from './20261211120000_no_authenticator';
 
 export interface OfficeMigration {
   /** The file's name without `.ts`: a date, a time, then what it does. Knex records it and runs in this order. */
@@ -77,6 +78,7 @@ export const MIGRATIONS: readonly OfficeMigration[] = [
   { name: '20261208120000_password_resets', ...passwordResets },
   { name: '20261208140000_mobile', ...mobile },
   { name: '20261210110000_first_password_expiry', ...firstPasswordExpiry },
+  { name: '20261211120000_no_authenticator', ...noAuthenticator },
 ];
 
 /** How Knex is given the list above. */

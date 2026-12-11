@@ -136,7 +136,6 @@ describe('a login sent by mail', () => {
     };
     const babu = list.rows.find((row) => row.login === 'babu');
     const res = await as(PERSON.msFarah).post(`/logins/${babu?.id}/reset`, {
-      authenticator: false,
       mail: true,
     });
     expect(res.status).toBe(200);
@@ -222,7 +221,7 @@ describe('forgot your password', () => {
     ).toBe('LINK_NOT_RIGHT');
   });
 
-  it('an authenticator still asks for its code after a reset: the mail alone never signs anyone in', async () => {
+  it('a reset by mail changes the password only: the mail alone never signs anyone in', async () => {
     later(24 * 60); // A day on: Babu had three links in the hour already.
     await post('/signin/forgot', { login: 'babu' });
     const token = linkIn(lastMail()?.body ?? '')?.[1];

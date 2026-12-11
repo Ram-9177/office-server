@@ -78,10 +78,6 @@ export const OFFICE_SETTINGS = defineSettings({
       'How many minutes a mailed "choose a new password" link works for (default 30; it works once)',
     value: z.number().int().min(5).max(1440),
   },
-  'signin.admin_needs_authenticator': {
-    label: 'Must a login that gives logins, people or roles use an authenticator app (default no)',
-    value: z.boolean(),
-  },
   'signin.first_password_days': {
     label:
       'How many days a first password (given or mailed) works for before it is used (default 7)',
@@ -140,7 +136,6 @@ export const SETTING_DEFAULTS = {
   'mail.most_mb': 20,
   'signin.reset_minutes': 30,
   'signin.first_password_days': 7,
-  'signin.admin_needs_authenticator': false,
   'ai.web_with_paper': false,
   'ai.web_searches': 5,
   'ai.deep_searches': 20,

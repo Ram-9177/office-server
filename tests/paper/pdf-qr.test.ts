@@ -31,8 +31,8 @@ describe('print codes and QR helpers', () => {
     expect(await readQrFromBytes(jpgBytes, 'jpg')).toBe(code);
   });
 
-  it('builds an SVG QR code for authenticator setup', async () => {
-    const svg = await generateQrSvg('otpauth://totp/Office:babu?secret=ABCDEF');
+  it('builds an SVG QR code', async () => {
+    const svg = await generateQrSvg('https://office.example/p/ABCDEF');
     expect(svg).toContain('<svg');
     expect(svg).toContain('</svg>');
   });
