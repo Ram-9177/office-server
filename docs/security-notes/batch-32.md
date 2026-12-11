@@ -67,3 +67,27 @@ replaced a new page just added; the button now leaves a line to write on after i
 
 The letterhead stays where it was: chosen when a paper is sent out (Batch 19), so one paper can go on
 any of the office's letterheads.
+
+---
+
+# Batch 34 — the editor, part 3: pictures and signatures (11 December 2026)
+
+A picture (PNG or JPEG) can be added, sized (small, medium, large, full width), placed left, centre
+or right, and given words for people who cannot see it. A signature is drawn on a pad with a finger, a
+pen or the mouse, cut to its ink, and added as a PNG marked as a signature. Both go inside the Word
+file, and pictures in any Word file open in the editor. No new library.
+
+| Threat | Guard |
+|---|---|
+| A file passed off as a picture (SVG with script, GIF, HTML renamed .png) | Checked by its bytes on the screen and again on the server (`src/editor/picture.ts`): only a real PNG or JPEG, and it must be the kind it says. SVG is never accepted. |
+| A huge picture to tie up the server | 5 MB a picture, 20 pictures and 20 MB a paper, 12,000 pixels a side; the size is checked before the picture is decoded. |
+| A picture that points at a website (tracking, a changed picture later) | A picture is kept inside the paper as its bytes; a picture pasted from a web page is left out. |
+| A bigger request used to flood other routes | Only the editor's two saves take up to 30 MB; every other route keeps its 100 KB limit (tested). |
+| A signature kept and reused by someone else | The app keeps no signature anywhere: it is drawn for one paper, goes into that paper's version, and is part of its history like any other change. |
+
+Checked: a paper with a seal and a signature becomes a PDF with both pictures in place; the browser
+walk drew a signature with the mouse, filed the paper and reopened it with both pictures, their size,
+place and words. Breaking the kind check or the signature mark on purpose makes the tests fail.
+
+Note: a drawn signature is a picture of a signature, not a digital signature. It shows who signed; it
+does not prove it the way a certificate would.

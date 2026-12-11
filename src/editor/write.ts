@@ -8,6 +8,7 @@ import {
   PageNumber,
   PageOrientation,
   HeadingLevel,
+  ImageRun,
   LevelFormat,
   Packer,
   Paragraph,
@@ -21,6 +22,10 @@ import {
 } from 'docx';
 import { MARGINS, PAGE_SIZES, PLAIN_PAGE, type PageLayout } from './page';
 import type { Alignment, EditorDoc, EditorNode, Inline } from './shape';
+import { readPicture } from './picture';
+
+/** The description Word keeps on a signature, so the app knows it again when the file is opened. */
+export const SIGNATURE = 'Signature';
 
 /**
  * Turns a paper written in the app's editor into a real Word file (Batch 32). The file opens in Word
@@ -100,6 +105,32 @@ function blocksOf(
               }),
         };
         out.push(new Paragraph(options));
+        break;
+      }
+      case 'image': {
+        // Checked again here: nothing reaches a Word file that is not a real PNG or JPEG.
+        const picture = readPicture(node.attrs.src);
+        const width = node.attrs.width;
+        const height = Math.max(1, Math.round((width * picture.height) / picture.width));
+        const words = node.attrs.alt ?? '';
+        const description = node.attrs.signature === true ? SIGNATURE : words;
+        out.push(
+          new Paragraph({
+            ...(node.attrs.align == null ? {} : { alignment: ALIGN[node.attrs.align] }),
+            children: [
+              new ImageRun({
+                type: picture.kind,
+                data: picture.bytes,
+                transformation: { width, height },
+                altText: {
+                  name: node.attrs.signature === true ? SIGNATURE : 'Picture',
+                  title: words,
+                  description,
+                },
+              }),
+            ],
+          }),
+        );
         break;
       }
       case 'pageBreak':
