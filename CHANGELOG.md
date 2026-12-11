@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.4.0 — 11 December 2026
+
+The office's own editor: papers are written and changed in the app, with no Word needed. Every save
+is a real Word file and a new version, so compare, Mark Final, the clean copy, print and search work as
+before.
+- Text and tables: headings, bold, italic, underline, font sizes, alignment, lists, a line across;
+  tables with rows and columns added or removed, cells merged and split. "Write a new paper" in the
+  Inbox; "Write in the app" on a working Word paper. Old Word papers open in the editor.
+- The page: A4 or Letter, upright or sideways, margins, a line at the top and the bottom of every page,
+  page numbers ("Page 1 of 3"), and a new page anywhere.
+- Pictures and signatures: a PNG or JPEG picture, sized, placed and described; a signature drawn on a
+  pad with a finger, a pen or the mouse.
+- Side by side while writing: the pages as they print, or the changes from the version opened.
+- A save over a newer version is refused, never overwritten.
+- Chairman-level polish of the look at every size.
+
+Security: every save is checked on the server against a strict list of parts; pictures are checked by
+their bytes (only real PNG and JPEG, 5 MB each, 20 a paper); Word files are read by our own reader that
+refuses DOCTYPE and entities; only the editor's saves take a request over 100 KB (up to 30 MB).
+New libraries: docx 9.16.2 (server), Tiptap 3.35.2 (web app), both MIT.
+No database change. nginx already allows the editor's 30 MB saves (client_max_body_size 100m).
+
 ## 1.3.1 — 10 December 2026
 
 - An authenticator app for admin logins is now the office's choice, off by default (Sri, 10 Dec).

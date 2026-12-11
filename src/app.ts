@@ -52,6 +52,12 @@ export interface AppParts {
 
 /** The most a caller may send in one request. */
 const BODY_LIMIT = '100kb';
+/**
+ * The editor's two saves only: a paper with its pictures (Batch 34). At most 20 pictures and 20 MB of
+ * them are allowed in one paper (src/editor/picture.ts), as text 4/3 their size, plus the words.
+ */
+const EDITOR_BODY_LIMIT = '30mb';
+const EDITOR_SAVES = ['/documents/:id/editable', '/inbox/written'];
 /** The most one file may weigh on its way in. The office's own limit, a setting, is below this. */
 export const FILE_LIMIT = '100mb';
 
@@ -121,6 +127,7 @@ export function buildApp(parts: AppParts): Express {
         : null,
     ),
   );
+  app.use(EDITOR_SAVES, express.json({ limit: EDITOR_BODY_LIMIT }));
   app.use(express.json({ limit: BODY_LIMIT }));
   // A file comes in as its bytes, on the routes that take one, and as nothing else.
   app.use(express.raw({ type: 'application/octet-stream', limit: FILE_LIMIT }));
