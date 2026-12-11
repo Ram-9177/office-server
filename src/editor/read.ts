@@ -1,7 +1,11 @@
 import { acceptWordChanges } from '../text/clean';
 import { readZip } from '../text/zip';
 import {
+  FONTS,
   FONT_SIZES,
+  LINE_HEIGHTS,
+  MOST_INDENT,
+  type LineHeight,
   type Alignment,
   type EditorDoc,
   type EditorNode,
@@ -10,7 +14,7 @@ import {
 } from './shape';
 import { MARGINS, PAGE_SIZES, PLAIN_PAGE, type PageLayout } from './page';
 import { addressOf, PICTURE_LIMITS, pictureOf } from './picture';
-import { SIGNATURE } from './write';
+import { SIGNATURE, WORD_HIGHLIGHTS } from './write';
 import { childNamed, childrenNamed, findFirst, isElement, parseXml, type XmlElement } from './xml';
 
 // The two parts of a Word file the editor reads.
@@ -92,11 +96,67 @@ function marksOf(rPr: XmlElement | undefined): Mark[] {
   if (on(childNamed(rPr, 'w:b'))) marks.push({ type: 'bold' });
   if (on(childNamed(rPr, 'w:i'))) marks.push({ type: 'italic' });
   if (on(childNamed(rPr, 'w:u'))) marks.push({ type: 'underline' });
+  // Batch 36: strikethrough, superscript and subscript.
+  if (on(childNamed(rPr, 'w:strike'))) marks.push({ type: 'strike' });
+  const vertical = childNamed(rPr, 'w:vertAlign')?.attrs['w:val'];
+  if (vertical === 'subscript') marks.push({ type: 'subscript' });
+  if (vertical === 'superscript') marks.push({ type: 'superscript' });
+  const style: {
+    fontSize?: string;
+    fontFamily?: (typeof FONTS)[number];
+    color?: string;
+    backgroundColor?: string;
+  } = {};
   const half = Number(childNamed(rPr, 'w:sz')?.attrs['w:val']);
   if (Number.isFinite(half) && (FONT_SIZES as readonly number[]).includes(half / 2)) {
-    marks.push({ type: 'textStyle', attrs: { fontSize: `${half / 2}pt` } });
+    style.fontSize = `${half / 2}pt`;
   }
+  // A font the editor offers is kept; any other is left to the paper's own font.
+  const fonts = childNamed(rPr, 'w:rFonts');
+  const font = [fonts?.attrs['w:ascii'], fonts?.attrs['w:hAnsi'], fonts?.attrs['w:cs']].find(
+    (name): name is (typeof FONTS)[number] =>
+      (FONTS as readonly (string | undefined)[]).includes(name),
+  );
+  if (font !== undefined) style.fontFamily = font;
+  const colour = hexOf(childNamed(rPr, 'w:color')?.attrs['w:val']);
+  if (colour !== null) style.color = colour;
+  // Word's highlighter by its name, else shading behind the words.
+  const named = childNamed(rPr, 'w:highlight')?.attrs['w:val'] ?? '';
+  const highlight =
+    (WORD_HIGHLIGHTS as Record<string, string | undefined>)[named] ??
+    hexOf(childNamed(rPr, 'w:shd')?.attrs['w:fill']);
+  if (highlight !== null) style.backgroundColor = highlight;
+  if (Object.keys(style).length > 0) marks.push({ type: 'textStyle', attrs: style });
   return marks;
+}
+
+/** A Word colour (RRGGBB) as the editor's #rrggbb; "auto" and anything else as none. */
+function hexOf(value: string | undefined): string | null {
+  return value !== undefined && /^[0-9a-fA-F]{6}$/.test(value) ? `#${value.toLowerCase()}` : null;
+}
+
+/** Word's line spacing (in 240ths of a line) to the nearest offered; an exact height is not a multiple. */
+function lineHeightOf(pPr: XmlElement | undefined): LineHeight | undefined {
+  const spacing = pPr === undefined ? undefined : childNamed(pPr, 'w:spacing');
+  const rule = spacing?.attrs['w:lineRule'] ?? 'auto';
+  const line = Number(spacing?.attrs['w:line']);
+  if (rule !== 'auto' || !Number.isFinite(line) || line <= 0) return undefined;
+  const lines = line / 240;
+  let best: LineHeight | undefined;
+  for (const each of LINE_HEIGHTS) {
+    const off = Math.abs(Number(each) - lines);
+    if (off <= 0.1 && (best === undefined || off < Math.abs(Number(best) - lines))) best = each;
+  }
+  return best;
+}
+
+/** Word's left indent in steps of half an inch (720 twentieths of a point). */
+function indentOf(pPr: XmlElement | undefined): number | undefined {
+  const ind = pPr === undefined ? undefined : childNamed(pPr, 'w:ind');
+  const left = Number(ind?.attrs['w:left'] ?? ind?.attrs['w:start']);
+  if (!Number.isFinite(left) || left <= 0) return undefined;
+  const steps = Math.min(MOST_INDENT, Math.round(left / 720));
+  return steps === 0 ? undefined : steps;
 }
 
 const sameMarks = (a: Mark[] | undefined, b: Mark[] | undefined) =>
@@ -214,24 +274,33 @@ function paragraphOf(p: XmlElement, numbering: Map<string, boolean[]>, warn: Set
   const before = on(childNamed(pPr ?? p, 'w:pageBreakBefore'));
   const marks = { breakBefore: before, breakAfter: breaks.page, pictures: breaks.pictures };
   const textAlign = align === undefined || align === 'left' ? undefined : align;
+  const numPr = pPr === undefined ? undefined : childNamed(pPr, 'w:numPr');
+  const numId = numPr === undefined ? undefined : childNamed(numPr, 'w:numId')?.attrs['w:val'];
+  const inList = numPr !== undefined && numId !== undefined && numId !== '0';
+  // Batch 36: line spacing and indent. A list keeps its own indent, by its level.
+  const lineHeight = lineHeightOf(pPr);
+  const indent = inList ? undefined : indentOf(pPr);
+  const settings = {
+    ...(textAlign === undefined ? {} : { textAlign }),
+    ...(lineHeight === undefined ? {} : { lineHeight }),
+    ...(indent === undefined ? {} : { indent }),
+  };
   const heading = /^(?:Heading([1-9])|Title)$/i.exec(style);
   let node: EditorNode;
   if (heading !== null) {
     const level = Math.min(Number(heading[1] ?? 1), 3) as 1 | 2 | 3;
     node = {
       type: 'heading',
-      attrs: { level, ...(textAlign === undefined ? {} : { textAlign }) },
+      attrs: { level, ...settings },
       ...(content.length === 0 ? {} : { content }),
     };
   } else {
     node = {
       type: 'paragraph',
-      ...(textAlign === undefined ? {} : { attrs: { textAlign } }),
+      ...(Object.keys(settings).length === 0 ? {} : { attrs: settings }),
       ...(content.length === 0 ? {} : { content }),
     };
   }
-  const numPr = pPr === undefined ? undefined : childNamed(pPr, 'w:numPr');
-  const numId = numPr === undefined ? undefined : childNamed(numPr, 'w:numId')?.attrs['w:val'];
   if (numPr === undefined || numId === undefined || numId === '0')
     return { node, list: null, ...marks };
   const level = Math.min(Number(childNamed(numPr, 'w:ilvl')?.attrs['w:val'] ?? 0), 8);
