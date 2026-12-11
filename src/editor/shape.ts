@@ -25,6 +25,29 @@ export const EDITOR_LIMITS = {
 } as const;
 
 const alignment = z.enum(['left', 'center', 'right', 'justify']);
+
+/**
+ * Batch 36 (Sri, 11 Dec 2026): the fonts offered, as Word names them. They are on every Windows machine;
+ * the screen shows them with the computer's own fonts, never one loaded from another site. Nirmala UI
+ * writes Telugu and Hindi.
+ */
+export const FONTS = [
+  'Calibri',
+  'Arial',
+  'Times New Roman',
+  'Cambria',
+  'Georgia',
+  'Verdana',
+  'Nirmala UI',
+] as const;
+/** Line spacing offered, as Word offers it: a multiple of one line. */
+export const LINE_HEIGHTS = ['1', '1.15', '1.5', '2'] as const;
+/** Indent steps of half an inch, as Word's "Increase indent". */
+export const MOST_INDENT = 8;
+/** A colour is #rrggbb and nothing else: no names, no CSS, so nothing else can ride in with it. */
+const colour = z
+  .string()
+  .regex(/^#[0-9a-f]{6}$/, { error: 'A colour is written as # and six figures, like #c00000.' });
 /** Font sizes offered, in points, as Word offers them. */
 export const FONT_SIZES = [9, 10, 11, 12, 14, 16, 18, 20, 24, 28] as const;
 
@@ -32,6 +55,9 @@ const mark = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('bold') }),
   z.strictObject({ type: z.literal('italic') }),
   z.strictObject({ type: z.literal('underline') }),
+  z.strictObject({ type: z.literal('strike') }),
+  z.strictObject({ type: z.literal('subscript') }),
+  z.strictObject({ type: z.literal('superscript') }),
   z.strictObject({
     type: z.literal('textStyle'),
     attrs: z
@@ -44,6 +70,9 @@ const mark = z.discriminatedUnion('type', [
           })
           .nullable()
           .optional(),
+        fontFamily: z.enum(FONTS, { error: 'Pick a font from the list.' }).nullable().optional(),
+        color: colour.nullable().optional(),
+        backgroundColor: colour.nullable().optional(),
       })
       .optional(),
   }),
@@ -55,18 +84,34 @@ const textNode = z.strictObject({
     .string()
     .min(1)
     .max(EDITOR_LIMITS.textLetters, { error: 'A piece of text is too long for one paragraph.' }),
-  marks: z.array(mark).max(4).optional(),
+  marks: z.array(mark).max(8).optional(),
 });
 const hardBreak = z.strictObject({ type: z.literal('hardBreak') });
 const inline = z.union([textNode, hardBreak]);
 
-const blockAttrs = z.strictObject({ textAlign: alignment.nullable().optional() }).optional();
+/** How a paragraph sits (Batch 36): line spacing and indent, beside its alignment. */
+const paragraphSettings = {
+  textAlign: alignment.nullable().optional(),
+  lineHeight: z
+    .enum(LINE_HEIGHTS, { error: 'Pick a line spacing from the list.' })
+    .nullable()
+    .optional(),
+  indent: z.number().int().min(0).max(MOST_INDENT).nullable().optional(),
+};
+const blockAttrs = z.strictObject(paragraphSettings).optional();
+export type LineHeight = (typeof LINE_HEIGHTS)[number];
+export type Font = (typeof FONTS)[number];
+interface ParagraphSettings {
+  textAlign?: Alignment | null;
+  lineHeight?: LineHeight | null;
+  indent?: number | null;
+}
 
 export type EditorNode =
-  | { type: 'paragraph'; attrs?: { textAlign?: Alignment | null }; content?: Inline[] }
+  | { type: 'paragraph'; attrs?: ParagraphSettings; content?: Inline[] }
   | {
       type: 'heading';
-      attrs: { level: 1 | 2 | 3; textAlign?: Alignment | null };
+      attrs: { level: 1 | 2 | 3 } & ParagraphSettings;
       content?: Inline[];
     }
   | { type: 'bulletList' | 'orderedList'; attrs?: { start?: number }; content: EditorNode[] }
@@ -105,7 +150,7 @@ const block: z.ZodType<EditorNode> = z.lazy(() =>
       type: z.literal('heading'),
       attrs: z.strictObject({
         level: z.union([z.literal(1), z.literal(2), z.literal(3)]),
-        textAlign: alignment.nullable().optional(),
+        ...paragraphSettings,
       }),
       content: z.array(inline).optional(),
     }),

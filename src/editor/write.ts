@@ -7,6 +7,7 @@ import {
   PageBreak,
   PageNumber,
   PageOrientation,
+  ShadingType,
   HeadingLevel,
   ImageRun,
   LevelFormat,
@@ -18,10 +19,11 @@ import {
   TextRun,
   WidthType,
   type IParagraphOptions,
+  type IRunOptions,
   type ParagraphChild,
 } from 'docx';
 import { MARGINS, PAGE_SIZES, PLAIN_PAGE, type PageLayout } from './page';
-import type { Alignment, EditorDoc, EditorNode, Inline } from './shape';
+import type { Alignment, EditorDoc, EditorNode, Inline, LineHeight } from './shape';
 import { readPicture } from './picture';
 
 /** The description Word keeps on a signature, so the app knows it again when the file is opened. */
@@ -50,6 +52,33 @@ const BULLETS = 'office-bullets';
 const NUMBERS = 'office-numbers';
 const CELL_BORDER = { style: BorderStyle.SINGLE, size: 4, color: '8A8F98' } as const;
 
+/**
+ * Word's own highlighter colours (Batch 36). A highlight of one of these is written as Word's
+ * highlight, so Word's Highlight button knows it; any other colour is written as shading.
+ */
+type HighlightName = Exclude<NonNullable<IRunOptions['highlight']>, 'none'>;
+export const WORD_HIGHLIGHTS: Record<HighlightName, string> = {
+  yellow: '#ffff00',
+  green: '#00ff00',
+  cyan: '#00ffff',
+  magenta: '#ff00ff',
+  blue: '#0000ff',
+  red: '#ff0000',
+  darkBlue: '#000080',
+  darkCyan: '#008080',
+  darkGreen: '#008000',
+  darkMagenta: '#800080',
+  darkRed: '#800000',
+  darkYellow: '#808000',
+  darkGray: '#808080',
+  lightGray: '#c0c0c0',
+  black: '#000000',
+  white: '#ffffff',
+};
+const HIGHLIGHT_NAME = new Map(
+  (Object.entries(WORD_HIGHLIGHTS) as [HighlightName, string][]).map(([name, hex]) => [hex, name]),
+);
+
 function runsOf(content: readonly Inline[] | undefined): ParagraphChild[] {
   const runs: ParagraphChild[] = [];
   for (const piece of content ?? []) {
@@ -58,24 +87,58 @@ function runsOf(content: readonly Inline[] | undefined): ParagraphChild[] {
       continue;
     }
     const marks = piece.marks ?? [];
-    const size = marks.find((m) => m.type === 'textStyle')?.attrs?.fontSize;
+    const style = marks.find((m) => m.type === 'textStyle')?.attrs;
+    const size = style?.fontSize;
+    const has = (type: string) => marks.some((m) => m.type === type);
+    const highlight = style?.backgroundColor ?? null;
+    const named = highlight === null ? undefined : HIGHLIGHT_NAME.get(highlight);
     runs.push(
       new TextRun({
         text: piece.text,
-        bold: marks.some((m) => m.type === 'bold'),
-        italics: marks.some((m) => m.type === 'italic'),
-        ...(marks.some((m) => m.type === 'underline') ? { underline: {} } : {}),
+        bold: has('bold'),
+        italics: has('italic'),
+        ...(has('underline') ? { underline: {} } : {}),
         // Word counts font size in half-points.
         ...(size == null ? {} : { size: Number(size.slice(0, -2)) * 2 }),
+        // Batch 36: the rest of Word's main marks.
+        ...(has('strike') ? { strike: true } : {}),
+        ...(has('superscript') ? { superScript: true } : {}),
+        ...(has('subscript') && !has('superscript') ? { subScript: true } : {}),
+        ...(style?.fontFamily == null ? {} : { font: style.fontFamily }),
+        ...(style?.color == null ? {} : { color: style.color.slice(1).toUpperCase() }),
+        ...(highlight === null
+          ? {}
+          : named !== undefined
+            ? { highlight: named }
+            : {
+                shading: {
+                  type: ShadingType.CLEAR,
+                  color: 'auto',
+                  fill: highlight.slice(1).toUpperCase(),
+                },
+              }),
       }),
     );
   }
   return runs;
 }
 
-function alignOf(attrs: { textAlign?: Alignment | null } | undefined) {
+/** How a paragraph sits: alignment, line spacing and indent (Batch 36). Word counts lines in 240ths. */
+function alignOf(
+  attrs:
+    | { textAlign?: Alignment | null; lineHeight?: LineHeight | null; indent?: number | null }
+    | undefined,
+  inList = false,
+) {
   const align = attrs?.textAlign;
-  return align == null ? {} : { alignment: ALIGN[align] };
+  const line = attrs?.lineHeight;
+  const indent = attrs?.indent;
+  return {
+    ...(align == null ? {} : { alignment: ALIGN[align] }),
+    ...(line == null ? {} : { spacing: { line: Math.round(Number(line) * 240) } }),
+    // A list keeps its own indent, by its level.
+    ...(indent == null || indent === 0 || inList ? {} : { indent: { left: indent * 720 } }),
+  };
 }
 
 type Block = Paragraph | Table;
@@ -93,7 +156,7 @@ function blocksOf(
       case 'paragraph': {
         const options: IParagraphOptions = {
           children: runsOf(node.content),
-          ...alignOf(node.attrs),
+          ...alignOf(node.attrs, list !== undefined),
           ...(list === undefined
             ? {}
             : {
