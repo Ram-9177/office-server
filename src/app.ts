@@ -55,7 +55,12 @@ const BODY_LIMIT = '100kb';
  * them are allowed in one paper (src/editor/picture.ts), as text 4/3 their size, plus the words.
  */
 const EDITOR_BODY_LIMIT = '30mb';
-const EDITOR_SAVES = ['/documents/:id/editable', '/inbox/written'];
+const EDITOR_SAVES = [
+  '/documents/:id/editable',
+  '/inbox/written',
+  '/documents/:id/draft',
+  '/drafts/new',
+];
 /** The most one file may weigh on its way in. The office's own limit, a setting, is below this. */
 export const FILE_LIMIT = '100mb';
 

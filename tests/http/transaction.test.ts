@@ -133,6 +133,13 @@ describe('a request works as its own person, in its own organisation and campus'
     expect(ravi.body).toEqual(['Ravi']);
   });
 
+  it('every answer tells the browser and anything between to keep no copy (13 Dec)', async () => {
+    const answer = await request(app()).get('/people').set(as(PERSON.anand));
+    expect(answer.status).toBe(200);
+    expect(answer.headers['cache-control']).toBe('private, no-store');
+    expect(answer.headers.pragma).toBe('no-cache');
+  });
+
   it('a link to a record, opened by someone of another organisation or campus, shows nothing (EC-X2-01)', async () => {
     const made = await request(app())
       .post('/notes')

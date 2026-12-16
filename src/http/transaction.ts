@@ -111,7 +111,14 @@ export function transactional(
       })
       .then((out) => {
         if (out.file === undefined) {
-          res.status(out.status).type('application/json').send(out.json);
+          // Nothing the office sends is kept by the browser or anything between (13 Dec, Sri: no data
+          // left in the browser): every answer is read once, for the screen in front of the person.
+          res
+            .status(out.status)
+            .type('application/json')
+            .set('Cache-Control', 'private, no-store')
+            .set('Pragma', 'no-cache')
+            .send(out.json);
           return;
         }
         // A file is always handed over to be saved, never shown by the browser as a page of ours:

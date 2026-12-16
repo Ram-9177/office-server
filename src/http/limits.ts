@@ -32,7 +32,7 @@ export const USUAL_LIMITS: Limits = {
 
 /** The calls that cost money or a lot of the server's time. */
 export const COSTLY =
-  /\/(ask|improve|ai-rewrite|fit-plan|fit-look|pdf|download|mail|print|hear|suggest-tags|draft-note|find)(\/|$|\?)|^\/ai\/|^\/voice\/|\/compare\/ask/;
+  /\/(ask|improve|ai-rewrite|fit-plan|fit-look|pdf|download|mail|print|hear|suggest-tags|draft-note|find|editable|written|draft|drafts)(\/|$|\?)|^\/ai\/|^\/voice\/|\/compare\/ask/;
 
 export function limiter(
   name: string,
