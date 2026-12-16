@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased — 11 December 2026: no authenticator app
+
+Sri's ruling: the office signs in with a login name (or email) and a password only.
+- Gone: the six-digit code at sign-in, "Set up an authenticator" on Your sign-in
+  (`POST /me/authenticator`, `/me/authenticator/confirm`), the admin's "reset the authenticator too",
+  the `signin.admin_needs_authenticator` setting and the production gate behind it.
+- Migration `20261211120000_no_authenticator` drops the stored keys (`totp_secret`, `totp_pending`,
+  `totp_last_step`). Past sign-in records are kept as they were.
+- An older page that still sends `code` at sign-in or `authenticator` on a reset is answered as before;
+  the value is not read.
+- Still in place: five wrong tries and a 15-minute rest, a first password that must be changed and runs
+  out, "Forgot your password?" by mail, sign-out ending every pass.
+
 ## 1.4.0 — 11 December 2026
 
 The office's own editor: papers are written and changed in the app, with no Word needed. Every save
