@@ -225,6 +225,7 @@ describe('every table is protected', () => {
       'door_log',
       'edit_notes',
       'edit_sessions',
+      'editor_drafts',
       'history',
       'inbox',
       'letterheads',
@@ -286,7 +287,7 @@ describe('every table is protected', () => {
         permissive: 'PERMISSIVE',
       });
     }
-    expect(policies).toHaveLength(44);
+    expect(policies).toHaveLength(45);
   });
 
   it('the one table outside it, instance, holds only which office this is, written once and never changed', async () => {

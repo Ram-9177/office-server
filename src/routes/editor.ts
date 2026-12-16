@@ -54,6 +54,51 @@ const latestVersion = async (tx: Parameters<typeof versions>[0], paper: Document
     )[0]?.last ?? 0,
   );
 
+const drafts = (tx: Parameters<typeof versions>[0]) =>
+  tx.withSchema('office').table('editor_drafts');
+
+interface DraftRow {
+  base_version: number | null;
+  title: string | null;
+  doc: unknown;
+  page: unknown;
+  updated_at: Date;
+}
+
+/** A person's own draft as the screen gets it. */
+const shownDraft = (row: DraftRow | undefined) =>
+  row === undefined
+    ? null
+    : {
+        ...(row.base_version === null ? {} : { baseVersion: row.base_version }),
+        ...(row.title === null ? {} : { title: row.title }),
+        doc: row.doc,
+        page: row.page,
+        savedAt: row.updated_at.toISOString(),
+      };
+
+/** The paper a person may write a draft of: one they may see, a working Word file. */
+async function paperToDraft(
+  tx: Parameters<typeof versions>[0],
+  id: string,
+  access: Parameters<typeof enterBusiness>[0] & Parameters<typeof maySee>[0],
+) {
+  const paper = await findDocument(tx, id);
+  const business = await findBusiness(tx, paper.business_id);
+  const place = enterBusiness(access, business);
+  if (!maySee(access, paper, business)) throw noSuchDocument();
+  if (paper.ext.toLowerCase() !== 'docx') throw notWord();
+  return { paper, place };
+}
+
+const draftTitle = z
+  .string()
+  .trim()
+  .max(150, { error: 'Keep the title under 150 letters.' })
+  .refine((title) => ![...title].some((letter) => letter.charCodeAt(0) < 32), {
+    error: 'The title holds plain words only.',
+  });
+
 export const EDITOR_ROUTES: RouteDefinition[] = [
   route({
     method: 'get',
@@ -162,6 +207,8 @@ export const EDITOR_ROUTES: RouteDefinition[] = [
       await documents(tx)
         .where('id', paper.id)
         .update({ fingerprint: saved.fingerprint, size: saved.size, updated_at: tx.fn.now() });
+      // The version holds the work now: the person's auto-saved draft of it has done its job.
+      await drafts(tx).where({ user_id: user.userId, document_id: paper.id }).delete();
       await record({
         place: held.place,
         recordType: 'document',
@@ -214,6 +261,10 @@ export const EDITOR_ROUTES: RouteDefinition[] = [
         },
         access,
       );
+      await drafts(tx)
+        .where({ user_id: user.userId, campus_id: user.campusId })
+        .whereNull('document_id')
+        .delete();
       await record({
         place: office,
         recordType: 'arrival',
@@ -224,6 +275,141 @@ export const EDITOR_ROUTES: RouteDefinition[] = [
         },
       });
       return { status: 201, body: showArrival(made) };
+    },
+  }),
+
+  // Auto-save (Sri, 16 Dec 2026): the person's own draft, kept a few seconds after they stop typing.
+  // Not a version and not in the history: a version is made only by "Save as a new version".
+  route({
+    method: 'get',
+    path: '/documents/:id/draft',
+    permission: 'office.document.edit',
+    kind: 'read',
+    input: { params: z.object({ id: input.id() }) },
+    async work({ tx, user, params, access }) {
+      const { paper } = await paperToDraft(tx, params.id, access);
+      const row = await drafts(tx)
+        .where({ user_id: user.userId, document_id: paper.id })
+        .first<DraftRow | undefined>();
+      return { status: 200, body: { draft: shownDraft(row) } };
+    },
+  }),
+
+  route({
+    method: 'put',
+    path: '/documents/:id/draft',
+    permission: 'office.document.edit',
+    kind: 'act',
+    input: {
+      params: z.object({ id: input.id() }),
+      body: z.strictObject({
+        baseVersion: z.number().int().min(1).max(1_000_000),
+        doc: editorDoc,
+        page: pageLayout.default(PLAIN_PAGE),
+      }),
+    },
+    async work({ tx, user, now, params, body, access, unchanged }) {
+      const { paper } = await paperToDraft(tx, params.id, access);
+      if (paper.room !== 'working') {
+        throw new Refusal(
+          409,
+          'NOT_A_WORKING_PAPER',
+          'Only a working paper can be changed. A stamped copy never changes.',
+        );
+      }
+      unchanged();
+      await drafts(tx)
+        .insert({
+          org_id: paper.org_id,
+          campus_id: paper.campus_id,
+          user_id: user.userId,
+          document_id: paper.id,
+          base_version: body.baseVersion,
+          doc: JSON.stringify(body.doc),
+          page: JSON.stringify(body.page),
+          updated_at: now,
+        })
+        .onConflict(tx.raw('(campus_id, user_id, document_id) where document_id is not null'))
+        .merge(['base_version', 'doc', 'page', 'updated_at']);
+      return { status: 200, body: { savedAt: now.toISOString() } };
+    },
+  }),
+
+  route({
+    method: 'delete',
+    path: '/documents/:id/draft',
+    permission: 'office.document.edit',
+    kind: 'act',
+    input: { params: z.object({ id: input.id() }) },
+    async work({ tx, user, params, access, unchanged }) {
+      const { paper } = await paperToDraft(tx, params.id, access);
+      unchanged();
+      await drafts(tx).where({ user_id: user.userId, document_id: paper.id }).delete();
+      return { status: 200, body: { draft: null } };
+    },
+  }),
+
+  route({
+    method: 'get',
+    path: '/drafts/new',
+    permission: 'office.inbox.add',
+    kind: 'read',
+    async work({ tx, user, access }) {
+      access.requireAt(inboxPlace(access, user.campusId).place);
+      const row = await drafts(tx)
+        .where({ user_id: user.userId, campus_id: user.campusId })
+        .whereNull('document_id')
+        .first<DraftRow | undefined>();
+      return { status: 200, body: { draft: shownDraft(row) } };
+    },
+  }),
+
+  route({
+    method: 'put',
+    path: '/drafts/new',
+    permission: 'office.inbox.add',
+    kind: 'act',
+    input: {
+      body: z.strictObject({
+        title: draftTitle.default(''),
+        doc: editorDoc,
+        page: pageLayout.default(PLAIN_PAGE),
+      }),
+    },
+    async work({ tx, user, now, body, access, unchanged }) {
+      access.requireAt(inboxPlace(access, user.campusId).place);
+      unchanged();
+      await drafts(tx)
+        .insert({
+          org_id: user.orgId,
+          campus_id: user.campusId,
+          user_id: user.userId,
+          document_id: null,
+          base_version: null,
+          title: body.title === '' ? null : body.title,
+          doc: JSON.stringify(body.doc),
+          page: JSON.stringify(body.page),
+          updated_at: now,
+        })
+        .onConflict(tx.raw('(user_id, campus_id) where document_id is null'))
+        .merge(['title', 'doc', 'page', 'updated_at']);
+      return { status: 200, body: { savedAt: now.toISOString() } };
+    },
+  }),
+
+  route({
+    method: 'delete',
+    path: '/drafts/new',
+    permission: 'office.inbox.add',
+    kind: 'act',
+    async work({ tx, user, access, unchanged }) {
+      access.requireAt(inboxPlace(access, user.campusId).place);
+      unchanged();
+      await drafts(tx)
+        .where({ user_id: user.userId, campus_id: user.campusId })
+        .whereNull('document_id')
+        .delete();
+      return { status: 200, body: { draft: null } };
     },
   }),
 ];
