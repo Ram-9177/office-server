@@ -251,3 +251,98 @@ describe('what the editor refuses', () => {
     expect(res.status).toBe(400);
   });
 });
+
+describe('auto-save: a person’s own draft, kept while they write (16 Dec)', () => {
+  let paper = '';
+  const versionsOf = async (id: string) =>
+    ((await as(PERSON.babu).get(`/documents/${id}`)).body as { versions: unknown[] }).versions
+      .length;
+
+  beforeAll(async () => {
+    paper = await writeAndFile(
+      PERSON.babu,
+      'Notice on the hostel fees',
+      'working',
+      say('Fees notice'),
+    );
+  });
+
+  it('keeps the draft for its writer only, without making a version or a history line', async () => {
+    const before = await versionsOf(paper);
+    const kept = await as(PERSON.babu).put(`/documents/${paper}/draft`, {
+      baseVersion: 1,
+      doc: say('Fees notice', 'The fee is due by 10 January.'),
+    });
+    expect(kept.status).toBe(200);
+    const mine = await as(PERSON.babu).get(`/documents/${paper}/draft`);
+    expect(mine.body).toMatchObject({ draft: { baseVersion: 1 } });
+    expect(JSON.stringify(mine.body)).toContain('due by 10 January');
+    // Another person who may write the same paper sees no draft of Babu's.
+    const theirs = await as(PERSON.suresh).get(`/documents/${paper}/draft`);
+    expect(theirs.body).toEqual({ draft: null });
+    expect(await versionsOf(paper)).toBe(before);
+    const history = await as(PERSON.anand).get(`/documents/${paper}/history`);
+    expect(JSON.stringify(history.body)).not.toContain('due by 10 January');
+  });
+
+  it('a second auto-save replaces the first: one draft a person a paper', async () => {
+    await as(PERSON.babu).put(`/documents/${paper}/draft`, {
+      baseVersion: 1,
+      doc: say('Fees notice', 'The fee is due by 15 January.'),
+    });
+    const mine = JSON.stringify((await as(PERSON.babu).get(`/documents/${paper}/draft`)).body);
+    expect(mine).toContain('15 January');
+    expect(mine).not.toContain('10 January');
+  });
+
+  it('saving a version clears the draft; throwing it away clears it too', async () => {
+    await as(PERSON.babu).put(`/documents/${paper}/draft`, {
+      baseVersion: 1,
+      doc: say('Fees notice', 'The fee is due by 15 January.'),
+    });
+    expect((await as(PERSON.babu).get(`/documents/${paper}/draft`)).body).not.toEqual({
+      draft: null,
+    });
+    const saved = await as(PERSON.babu).put(`/documents/${paper}/editable`, {
+      baseVersion: 1,
+      doc: say('Fees notice', 'The fee is due by 15 January.'),
+    });
+    expect(saved.status).toBe(201);
+    expect((await as(PERSON.babu).get(`/documents/${paper}/draft`)).body).toEqual({ draft: null });
+    await as(PERSON.babu).put(`/documents/${paper}/draft`, { baseVersion: 2, doc: say('x y z') });
+    expect((await as(PERSON.babu).delete(`/documents/${paper}/draft`)).status).toBe(200);
+    expect((await as(PERSON.babu).get(`/documents/${paper}/draft`)).body).toEqual({ draft: null });
+  });
+
+  it('refuses a script in a draft, a draft of a paper one may not see, and a stamped copy', async () => {
+    const bad = await as(PERSON.babu).put(`/documents/${paper}/draft`, {
+      baseVersion: 2,
+      doc: { type: 'doc', content: [{ type: 'script', text: 'alert(1)' }] },
+    });
+    expect(bad.status).toBe(400);
+    const confidential = await as(PERSON.suresh).put(`/documents/${made.confidential}/draft`, {
+      baseVersion: 1,
+      doc: say('nosy'),
+    });
+    expect(confidential.status).toBe(404);
+    expect((await as(PERSON.msFarah).get(`/documents/${paper}/draft`)).status).toBe(403);
+  });
+
+  it('a new paper not yet saved keeps one draft, with its title, cleared when it is saved to the Inbox', async () => {
+    const kept = await as(PERSON.babu).put('/drafts/new', {
+      title: 'Circular on exams',
+      doc: say('All staff are informed'),
+    });
+    expect(kept.status).toBe(200);
+    expect((await as(PERSON.babu).get('/drafts/new')).body).toMatchObject({
+      draft: { title: 'Circular on exams' },
+    });
+    expect((await as(PERSON.suresh).get('/drafts/new')).body).toEqual({ draft: null });
+    const arrived = await as(PERSON.babu).post('/inbox/written', {
+      title: 'Circular on exams',
+      doc: say('All staff are informed'),
+    });
+    expect(arrived.status).toBe(201);
+    expect((await as(PERSON.babu).get('/drafts/new')).body).toEqual({ draft: null });
+  });
+});
