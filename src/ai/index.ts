@@ -335,10 +335,10 @@ export function aiCompleter(
           'anthropic-version': '2023-06-01',
           'content-type': 'application/json',
         },
+        // No temperature: Claude's newer models (Opus 4.7 on, Sonnet 5.5, Haiku 5.5) answer 400 to one.
         body: JSON.stringify({
           model: settings.model,
           max_tokens: 4096,
-          temperature: 0.1,
           system,
           messages: [{ role: 'user', content: userPrompt }],
         }),
