@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { MATTER } from '../../src/db/seeds/businesses';
 import { CAMPUS, ORG, PERSON } from '../../src/db/seeds/people-and-structure';
 import { resetDatabase } from '../../src/db/setup';
-import { proxiesFrom } from '../../src/http/limits';
+import { COSTLY, proxiesFrom } from '../../src/http/limits';
 import { makeDocx } from '../../src/text/extract';
 import { adminOfTestDb, appOfTestDb } from '../db/support';
 import { realApp } from '../support/app';
@@ -157,6 +157,14 @@ describe('too many calls are refused (point 11)', () => {
     for (let i = 0; i < 2; i += 1) expect((await babu.get('/me')).status).toBe(200);
     expect((await babu.get('/me')).status).toBe(429);
     expect((await anand.get('/me')).status).toBe(200);
+  });
+
+  it('the editor’s saves, which may carry 30 MB of pictures, count as costly (16 Dec audit)', () => {
+    expect(COSTLY.test('/documents/0a000000-0000-4000-8000-000000000001/editable')).toBe(true);
+    expect(COSTLY.test('/inbox/written')).toBe(true);
+    // An ordinary small save is not held to the tighter limit.
+    expect(COSTLY.test('/documents/0a000000-0000-4000-8000-000000000001/tags')).toBe(false);
+    expect(COSTLY.test('/inbox')).toBe(false);
   });
 
   it('reads the caller’s address only through the proxies the server is told of', () => {
