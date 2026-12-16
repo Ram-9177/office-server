@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.4.1 — 16 December 2026
+
+- Auto-save in the editor: two seconds after typing stops, the paper is kept as the writer's own
+  draft on the server. A closed tab, a lost signal or the sign-out loses nothing; reopening brings the
+  work back. A draft is not a version and is seen only by its writer; saving a version clears it.
+- The authenticator app is gone from sign-in: a login name and a password, as asked.
+- Nothing of the office is kept in the browser: every answer is marked "do not store", the page forgets
+  everything at sign-out, and after 15 minutes without use the app signs out by itself.
+- The editor's big saves count as costly calls (40 a minute a person, not 600).
+- An open paper tells the server "I am here" every 8 seconds instead of 3, and not at all from a
+  background tab.
+- "Another version of this paper" opens on the last change; a welcome mail that did not go is an amber
+  warning; the reading view says where pictures show; Today says "Welcome" at any hour.
+
+Database: two new migrations (the authenticator columns removed, the drafts table added). The update
+script runs them; nothing to do by hand.
+
 ## Unreleased — 11 December 2026: no authenticator app
 
 Sri's ruling: the office signs in with a login name (or email) and a password only.
