@@ -92,6 +92,7 @@ describe('where things live', () => {
         'prints',
         'print_scans',
         'edit_sessions',
+        'editor_drafts',
         'mailboxes',
         'mail_messages',
         'mail_notices',

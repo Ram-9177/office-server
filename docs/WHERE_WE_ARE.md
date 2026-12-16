@@ -101,7 +101,8 @@ switching on for the account; other regions are blocked by the organisation's re
 - The kinds of paper are a fixed list in the code, not a setting yet.
 - The vault and the database are two stores. A stop between them can leave a file nobody points at. It is
   harmless and nothing sweeps it yet.
-- Sign-in: built (batch 6), authenticator QR picture added (batch 7). Since Batch 21 signing out ends every pass.
+- Sign-in: built (batch 6). Since Batch 21 signing out ends every pass. **11 Dec 2026 (Sri): the
+  authenticator app is removed**; a login is a name and a password only (branch `feat/remove-authenticator`).
 - Rate limits are counted in the server's memory: right for one server process, not for several.
 - No file made by Microsoft Word itself has been tried; only files from python-docx, openpyxl and LibreOffice.
 - Microsoft 365 and mail were tested only against stand-ins; never against a real tenant or mailbox.

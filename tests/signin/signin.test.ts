@@ -3,7 +3,6 @@ import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { CAMPUS, ORG, PERSON } from '../../src/db/seeds/people-and-structure';
 import { resetDatabase } from '../../src/db/setup';
-import { codeAt, stepOf } from '../../src/signin/secrets';
 import { adminOfTestDb, appOfTestDb } from '../db/support';
 import { realApp } from '../support/app';
 import { no, office } from '../support/office';
@@ -32,14 +31,13 @@ interface Given {
   login: string;
   temporaryPassword: string;
   mustChange: boolean;
-  authenticator: string;
   locked: boolean;
   off: boolean;
 }
 const WRONG = [
   401,
   'NOT_RIGHT',
-  'That login name, password or code is not right. After five wrong tries in a row, the login rests for fifteen minutes.',
+  'That login name or password is not right. After five wrong tries in a row, the login rests for fifteen minutes.',
 ];
 
 /** The admin gives a login; its owner signs in with the password given and chooses their own. */
@@ -77,7 +75,6 @@ describe('the admin gives a login', () => {
     expect(given).toMatchObject({
       login: 'babu',
       mustChange: true,
-      authenticator: 'off',
       locked: false,
     });
     expect(given.temporaryPassword).toMatch(/^[a-zA-Z2-9]{4}-[a-zA-Z2-9]{4}-[a-zA-Z2-9]{4}$/);
@@ -244,53 +241,36 @@ describe('signing in', () => {
   });
 });
 
-describe('the authenticator app', () => {
-  it('is set up by its owner with a code from the app, and is then asked for at every sign-in', async () => {
+describe('no authenticator app (Sri, 11 Dec 2026)', () => {
+  it('the password alone signs in; a code an older page sends is not read; the setup is gone', async () => {
     const { pass } = await loginFor(PERSON.anand, 'anand');
-    const started = await withPass(pass).post('/me/authenticator');
-    const { key, uri, qrSvg } = started.body as { key: string; uri: string; qrSvg: string };
-    expect(key).toMatch(/^[A-Z2-7]{32}$/);
-    expect(qrSvg).toContain('<svg');
-    expect(uri).toBe(
-      `otpauth://totp/Chairman's%20Office%3Aanand?secret=${key}&issuer=Chairman's%20Office&algorithm=SHA1&digits=6&period=30`,
-    );
-    expect(no(await withPass(pass).post('/me/authenticator/confirm', { code: '000000' }))[1]).toBe(
-      'WRONG_CODE',
-    );
-    expect(
-      (await withPass(pass).post('/me/authenticator/confirm', { code: codeAt(key, stepOf(NOW)) }))
-        .status,
-    ).toBe(200);
-    expect((await withPass(pass).get('/me/login')).body).toMatchObject({ authenticator: 'on' });
-    expect(JSON.stringify((await as(PERSON.msFarah).get('/logins')).body)).not.toContain(key);
 
-    // Next sign-in: the password alone is not enough.
     clock.set(new Date(NOW.getTime() + 60_000));
     expect(
-      no(await post('/signin', { login: 'anand', password: 'monsoon over the godavari' })),
-    ).toEqual([401, 'CODE_NEEDED', 'Type the six-digit code your authenticator app shows now.']);
+      (await post('/signin', { login: 'anand', password: 'monsoon over the godavari' })).status,
+    ).toBe(200);
     expect(
-      no(
+      (
         await post('/signin', {
           login: 'anand',
           password: 'monsoon over the godavari',
           code: '123456',
-        }),
-      ),
-    ).toEqual(WRONG);
-    const code = codeAt(key, stepOf(clock.now()));
-    expect(
-      (await post('/signin', { login: 'anand', password: 'monsoon over the godavari', code }))
-        .status,
+        })
+      ).status,
     ).toBe(200);
-    // The same code a second time is refused: a code works once.
     expect(
-      no(await post('/signin', { login: 'anand', password: 'monsoon over the godavari', code })),
+      no(await post('/signin', { login: 'anand', password: 'not the password', code: '123456' })),
     ).toEqual(WRONG);
-    expect(no(await withPass(pass).post('/me/authenticator'))[1]).toBe('ALREADY_ON');
+    expect((await withPass(pass).post('/me/authenticator')).status).toBe(404);
+    expect(
+      (await withPass(pass).post('/me/authenticator/confirm', { code: '123456' })).status,
+    ).toBe(404);
+    const mine = (await withPass(pass).get('/me/login')).body as Record<string, unknown>;
+    expect(mine).toMatchObject({ login: 'anand' });
+    expect(mine).not.toHaveProperty('authenticator');
   });
 
-  it('a lost phone: the admin resets the login and the authenticator; the person sets both up again', async () => {
+  it('the admin resets a login; an older page that still says "authenticator" is answered the same', async () => {
     const listed = (await as(PERSON.msFarah).get('/logins')).body as { rows: Given[] };
     const anand = listed.rows.find((each) => each.login === 'anand');
     const reset = await as(PERSON.msFarah).post(`/logins/${anand?.id ?? ''}/reset`, {
@@ -299,7 +279,8 @@ describe('the authenticator app', () => {
 
     expect(reset.status).toBe(200);
     const given = reset.body as Given;
-    expect(given).toMatchObject({ mustChange: true, authenticator: 'off' });
+    expect(given).toMatchObject({ mustChange: true });
+    expect(given).not.toHaveProperty('authenticator');
     clock.set(new Date(NOW.getTime() + 2 * 60_000));
     expect(
       (
@@ -348,9 +329,7 @@ describe('your own password, and what the admin may not do to their own login', 
 
   it('the admin cannot reset or switch off their own login; another login can be switched off and on', async () => {
     const farah = await loginFor(PERSON.msFarah, 'farah');
-    expect(
-      no(await as(PERSON.msFarah).post(`/logins/${farah.id}/reset`, { authenticator: false }))[1],
-    ).toBe('OWN_LOGIN');
+    expect(no(await as(PERSON.msFarah).post(`/logins/${farah.id}/reset`, {}))[1]).toBe('OWN_LOGIN');
     expect(no(await as(PERSON.msFarah).post(`/logins/${farah.id}/switch`, { on: false }))[1]).toBe(
       'OWN_LOGIN',
     );

@@ -19,11 +19,10 @@ import { people } from '../services/people';
 import { OFFICE_SETTINGS, readSetting, SETTING_DEFAULTS } from '../services/settings';
 import { officeUrl } from './address';
 import { sendNotice } from './mailer';
-import { codeMatches, hashPassword, NOBODY, passwordMatches, passwordProblem } from './secrets';
+import { hashPassword, NOBODY, passwordMatches, passwordProblem } from './secrets';
 
 /**
- * The office's own sign-in: a login name and a password, and, for whoever set one up, the six-digit
- * code of an authenticator app. It gives a pass like the platform's, signed with the office's key.
+ * The office's own sign-in: a login name and a password (Sri, 11 Dec 2026: no authenticator app). It gives a pass like the platform's, signed with the office's key.
  *
  * It sits before the pass check: whoever calls it has no pass yet. One server serves one office, named
  * in its settings. Every try is written down. Whatever was wrong (no such name, a wrong password, a
@@ -54,7 +53,7 @@ export interface SignInParts {
 
 const WRONG = {
   error:
-    'That login name, password or code is not right. After five wrong tries in a row, the login rests for fifteen minutes.',
+    'That login name or password is not right. After five wrong tries in a row, the login rests for fifteen minutes.',
   code: 'NOT_RIGHT',
 };
 
@@ -67,6 +66,7 @@ const sent = z.strictObject({
     .string({ error: 'Type your password.' })
     .min(1, { error: 'Type your password.' })
     .max(200, { error: WRONG.error }),
+  // Sri, 11 Dec 2026: the authenticator is gone. An older page may still send a code; it is not read.
   code: z.string().max(20).optional(),
 });
 const sentFirst = sent.extend({
@@ -133,7 +133,7 @@ export function signInRouter(
   });
 
   /**
-   * Checks the name, the password and the code, inside one transaction that is always committed:
+   * Checks the name and the password, inside one transaction that is always committed:
    * a wrong try must be counted even though the answer is "no". Gives the login when all is right.
    */
   async function check(
@@ -141,7 +141,7 @@ export function signInRouter(
     office: Office,
     given: z.infer<typeof sent>,
     at: Date,
-  ): Promise<{ row: LoginRow; step: number | null } | Answer> {
+  ): Promise<{ row: LoginRow } | Answer> {
     const row = await findLogin(tx, office, given.login);
     // The password is always checked, so that every "no" takes as long as every other.
     const right = await passwordMatches(given.password, row?.password_hash ?? (await NOBODY));
@@ -196,42 +196,16 @@ export function signInRouter(
         };
       }
     }
-    let step: number | null = null;
-    if (row.totp_secret !== null) {
-      if (given.code === undefined || given.code.trim() === '') {
-        await logSignIn(tx, office, row.id, at, false, 'code_needed');
-        return {
-          status: 401,
-          body: {
-            error: 'Type the six-digit code your authenticator app shows now.',
-            code: 'CODE_NEEDED',
-          },
-        };
-      }
-      const last = row.totp_last_step === null ? null : Number(row.totp_last_step);
-      const matched = codeMatches(row.totp_secret, given.code, at, last);
-      if (matched === undefined) return no('wrong_code', true);
-      step = matched;
-    }
-    return { row, step };
+    return { row };
   }
 
-  async function signedIn(
-    tx: Knex.Transaction,
-    office: Office,
-    row: LoginRow,
-    step: number | null,
-    at: Date,
-  ) {
-    await logins(tx)
-      .where('id', row.id)
-      .update({
-        failed: 0,
-        locked_until: null,
-        last_sign_in_at: at,
-        ...(step === null ? {} : { totp_last_step: step }),
-        updated_at: tx.fn.now(),
-      });
+  async function signedIn(tx: Knex.Transaction, office: Office, row: LoginRow, at: Date) {
+    await logins(tx).where('id', row.id).update({
+      failed: 0,
+      locked_until: null,
+      last_sign_in_at: at,
+      updated_at: tx.fn.now(),
+    });
     await logSignIn(tx, office, row.id, at, true, 'signed_in');
     const pass = mintPass(
       parts.privateKey,
@@ -266,7 +240,7 @@ export function signInRouter(
                   },
                 };
               }
-              return signedIn(tx, office, checked.row, checked.step, at);
+              return signedIn(tx, office, checked.row, at);
             }),
       )
       .then((answer) => say(res, answer))
@@ -301,7 +275,7 @@ export function signInRouter(
                   updated_at: tx.fn.now(),
                 });
               await logSignIn(tx, office, checked.row.id, at, true, 'password_changed');
-              return signedIn(tx, office, checked.row, checked.step, at);
+              return signedIn(tx, office, checked.row, at);
             }),
       )
       .then((answer) => say(res, answer))
@@ -312,8 +286,8 @@ export function signInRouter(
    * "Forgot your password?" (Sri, 8 Dec 2026). Whatever the name, the answer is the same, so a stranger
    * learns nothing. When the login exists, is on, has an email address and the mail flow is connected, a
    * link goes to that address: the office's own address, never one taken from the request. It works once,
-   * for `signin.reset_minutes`. It changes the password and nothing else: an authenticator still asks
-   * for its code, and every pass made with the old password ends.
+   * for `signin.reset_minutes`. It changes the password and nothing else, and every pass made with the
+   * old password ends.
    */
   router.post('/forgot', express.json({ limit: '10kb' }), (req, res, next) => {
     const given = parseInput(sentForgot, req.body);

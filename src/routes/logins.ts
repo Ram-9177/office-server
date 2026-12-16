@@ -3,27 +3,22 @@ import type { Place } from '../access';
 import { Refusal } from '../http/errors';
 import { input, paged } from '../http/input';
 import { route, type RouteDefinition } from '../http/route';
-import { generateQrSvg } from '../paper/qr';
 import { officeAsAWhole } from '../services/businesses';
 import { giveLogin, personOf } from '../services/people';
 import { mailLogin as mailed } from '../signin/mail-login';
 import { pageOf } from '../services/reach';
 import { logins, plainLogin, showLogin, type LoginRow } from '../signin/logins';
 import {
-  authenticatorUri,
-  codeMatches,
   hashPassword,
-  newAuthenticatorKey,
   passwordMatches,
   passwordProblem,
-  stepOf,
   temporaryPassword,
 } from '../signin/secrets';
 
 /**
  * Logins (the plan, "People and roles"): the admin gives each person a login with a password to start
  * with, shown once, and can reset it, unlock it or switch it off. Each person changes their own
- * password and sets up their authenticator app. A password is never stored, never shown again and
+ * password. A password is never stored, never shown again and
  * never written in the history.
  */
 const noSuchLogin = () => new Refusal(404, 'NOT_FOUND', 'There is no such login.');
@@ -154,7 +149,8 @@ export const LOGIN_ROUTES: RouteDefinition[] = [
     input: {
       params: z.object({ id: input.id() }),
       body: z.strictObject({
-        authenticator: z.boolean({ error: 'Say whether the authenticator is reset too.' }),
+        // Sri, 11 Dec 2026: the authenticator is gone. An older page may still send this; it does nothing.
+        authenticator: z.boolean().optional(),
         mail: z.boolean().optional(),
       }),
     },
@@ -181,9 +177,6 @@ export const LOGIN_ROUTES: RouteDefinition[] = [
           password_set_at: now,
           // Batch 21: whoever was signed in with the old password is signed out.
           passes_valid_from: now,
-          ...(body.authenticator
-            ? { totp_secret: null, totp_pending: null, totp_last_step: null }
-            : {}),
           updated_at: tx.fn.now(),
         })
         .returning<LoginRow[]>('*');
@@ -192,7 +185,7 @@ export const LOGIN_ROUTES: RouteDefinition[] = [
         place,
         recordType: 'login',
         recordId: row.id,
-        change: { reset: true, authenticatorReset: body.authenticator },
+        change: { reset: true },
       });
       if (body.mail === true) {
         const out = await mailed(tx, user.campusId, row.user_id, row.login, given, true);
@@ -349,86 +342,6 @@ export const LOGIN_ROUTES: RouteDefinition[] = [
         change: { passwordChanged: true },
       });
       return { status: 200, body: { changed: true } };
-    },
-  }),
-
-  route({
-    method: 'post',
-    path: '/me/authenticator',
-    permission: 'office.me.view',
-    kind: 'act',
-    async work({ tx, user, now, access, record }) {
-      const place = ownPlace(access);
-      access.requireAt(place);
-      const row = await myLogin(tx, user.userId, user.campusId);
-      if (row.totp_secret !== null) {
-        throw new Refusal(
-          409,
-          'ALREADY_ON',
-          'Your authenticator is already set up. If you changed your phone, ask the admin to reset it.',
-        );
-      }
-      const key = newAuthenticatorKey();
-      const uri = authenticatorUri(key, row.login, "Chairman's Office");
-      const qrSvg = await generateQrSvg(uri);
-      await logins(tx).where('id', row.id).update({ totp_pending: key, updated_at: tx.fn.now() });
-      await record({
-        place,
-        recordType: 'login',
-        recordId: row.id,
-        change: { authenticator: 'started' },
-      });
-      return {
-        status: 200,
-        body: {
-          // Shown to the person setting it up, once, to type into the app. Never written in the history.
-          key,
-          uri,
-          qrSvg,
-          at: now.toISOString(),
-        },
-      };
-    },
-  }),
-
-  route({
-    method: 'post',
-    path: '/me/authenticator/confirm',
-    permission: 'office.me.view',
-    kind: 'act',
-    input: {
-      body: z.strictObject({ code: z.string({ error: 'Type the six-digit code.' }).max(20) }),
-    },
-    async work({ tx, user, now, body, access, record }) {
-      const place = ownPlace(access);
-      access.requireAt(place);
-      const row = await myLogin(tx, user.userId, user.campusId);
-      if (row.totp_pending === null) {
-        throw new Refusal(409, 'NOT_STARTED', 'Start setting up the authenticator first.');
-      }
-      const step = codeMatches(row.totp_pending, body.code, now, null);
-      if (step === undefined) {
-        throw new Refusal(
-          400,
-          'WRONG_CODE',
-          'That code is not right. Check the key was typed exactly, and type the code the app shows now.',
-        );
-      }
-      await logins(tx)
-        .where('id', row.id)
-        .update({
-          totp_secret: row.totp_pending,
-          totp_pending: null,
-          totp_last_step: Math.max(step, stepOf(now)),
-          updated_at: tx.fn.now(),
-        });
-      await record({
-        place,
-        recordType: 'login',
-        recordId: row.id,
-        change: { authenticator: 'on' },
-      });
-      return { status: 200, body: { authenticator: 'on' } };
     },
   }),
 ];

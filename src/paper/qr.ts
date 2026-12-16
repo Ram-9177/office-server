@@ -19,7 +19,7 @@ export function generateQrPng(payload: string): Promise<Buffer> {
   });
 }
 
-/** Makes a clean SVG QR image holding only the given text (for screens such as authenticator setup). */
+/** Makes a clean SVG QR image holding only the given text (any screen that needs one). */
 export function generateQrSvg(payload: string): Promise<string> {
   return QRCode.toString(payload, {
     type: 'svg',

@@ -35,8 +35,6 @@ export interface AppParts {
   vault?: Vaults;
   /** The office's own sign-in. Without it, `/signin` does not exist and passes come from elsewhere. */
   signIn?: SignInParts;
-  /** Security, 10 Dec: an admin login must have an authenticator before it can do anything else. */
-  adminsNeedAuthenticator?: boolean;
   /** The first-visit setup page's addresses (Batch 16). Without it, `/setup` does not exist. */
   setup?: SetupParts;
   /** The stand-in for UOS's sign-in. Given only by a development server; see `src/dev/routes.ts`. */
@@ -57,7 +55,12 @@ const BODY_LIMIT = '100kb';
  * them are allowed in one paper (src/editor/picture.ts), as text 4/3 their size, plus the words.
  */
 const EDITOR_BODY_LIMIT = '30mb';
-const EDITOR_SAVES = ['/documents/:id/editable', '/inbox/written'];
+const EDITOR_SAVES = [
+  '/documents/:id/editable',
+  '/inbox/written',
+  '/documents/:id/draft',
+  '/drafts/new',
+];
 /** The most one file may weigh on its way in. The office's own limit, a setting, is below this. */
 export const FILE_LIMIT = '100mb';
 
@@ -156,7 +159,6 @@ export function buildApp(parts: AppParts): Express {
     clock: parts.clock ?? systemClock,
     vault: parts.vault,
     report: parts.report,
-    adminsNeedAuthenticator: parts.adminsNeedAuthenticator,
   });
 
   app.use(notFound);
