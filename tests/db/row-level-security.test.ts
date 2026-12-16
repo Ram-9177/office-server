@@ -502,7 +502,7 @@ describe('writing across the line', () => {
           .withSchema('office')
           .table('test_notes')
           .select<{ note: string }[]>('note')
-          .orderBy('note'),
+          .orderByRaw('note collate "C"'),
       )
     ).map((row) => row.note);
 
