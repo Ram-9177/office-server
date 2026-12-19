@@ -55,6 +55,25 @@ function pretend(url: string, init?: RequestInit): Response {
   }
   if (url === 'https://api.anthropic.com/v1/messages') {
     const headers = new Headers(init?.headers);
+    const asked = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as {
+      model?: string;
+    };
+    // Claude's own refusals, as its API words them (16 Dec 2026: every 400 was shown as an unknown model).
+    if (asked.model === 'claude-no-such-model') {
+      return json(404, {
+        type: 'error',
+        error: { type: 'not_found_error', message: 'model: claude-no-such-model' },
+      });
+    }
+    if (asked.model === 'claude-refuses') {
+      return json(400, {
+        type: 'error',
+        error: {
+          type: 'invalid_request_error',
+          message: `Your credit balance is too low. Key ${AI_KEY} was used.`,
+        },
+      });
+    }
     return headers.get('x-api-key') === AI_KEY
       ? json(200, { content: [{ type: 'text', text: 'OK' }] })
       : json(401, { error: { type: 'authentication_error' } });
@@ -291,6 +310,23 @@ describe('AI inside the app: Claude like the console — paste, test, on and off
     expect((await farah().post('/connections/ai/switch', { on: true })).body).toMatchObject({
       enabled: true,
     });
+  });
+
+  it('says what Claude said: an unknown model, or Claude’s own reason, never the key', async () => {
+    await farah().put('/connections/ai', { provider: 'claude', model: 'claude-no-such-model' });
+    expect((await farah().post('/connections/ai/test')).body).toMatchObject({
+      check: { ok: false, message: 'Claude does not know the model "claude-no-such-model".' },
+    });
+    await farah().put('/connections/ai', { provider: 'claude', model: 'claude-refuses' });
+    const refused = (await farah().post('/connections/ai/test')).body as {
+      check: { ok: boolean; message: string };
+    };
+    expect(refused.check.ok).toBe(false);
+    expect(refused.check.message).toContain('Claude refused the test');
+    expect(refused.check.message).toContain('Your credit balance is too low.');
+    expect(refused.check.message).not.toContain('does not know the model');
+    expect(JSON.stringify(refused)).not.toContain(AI_KEY);
+    await farah().put('/connections/ai', { provider: 'claude', model: 'claude-haiku-5-5' });
   });
 
   it('a change of provider without its own key is refused', async () => {

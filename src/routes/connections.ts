@@ -242,14 +242,28 @@ async function testAi(
           ).catch(() => undefined),
         };
   } catch (err) {
-    const status = /status (\d+)/.exec(err instanceof Error ? err.message : '')?.[1];
+    const words = err instanceof Error ? err.message : '';
+    const status = /status (\d+)/.exec(words)?.[1];
+    // The company's own sentence, already cut short and with no key in it (`refusal` in src/ai).
+    const said = / It said: (.*)$/.exec(words)?.[1] ?? '';
     if (status === '401' || status === '403') {
       return { ok: false, message: `${PROVIDER_NAME[provider]} refused the key. Paste it again.` };
     }
-    if (status === '404' || status === '400') {
+    // Only a model it cannot find is called an unknown model: Claude answers 400 for many other
+    // reasons (16 Dec 2026: a setting newer models refuse was shown as an unknown model).
+    if (
+      status === '404' ||
+      /not[_ ]found|does not exist|unknown model|invalid model|^model: /i.test(said)
+    ) {
       return {
         ok: false,
         message: `${PROVIDER_NAME[provider]} does not know the model "${model}".`,
+      };
+    }
+    if (status !== undefined && said !== '') {
+      return {
+        ok: false,
+        message: `${PROVIDER_NAME[provider]} refused the test (${status}). It said: ${said}`,
       };
     }
     return {
