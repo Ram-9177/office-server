@@ -308,6 +308,34 @@ export function aiClientFromSettings(settings: AiSettings, fetchFn: FetchLike = 
   };
 }
 
+/**
+ * What the AI company said when it refused, as an error: its status and its own sentence, cut short,
+ * with anything that looks like a key taken out. The test of a connection shows it to the admin (16 Dec
+ * 2026: every refusal was shown as an unknown model, and the real reason stayed hidden).
+ */
+export async function refusal(res: Response, who: string): Promise<Error> {
+  let said = '';
+  try {
+    const body = (await res.json()) as {
+      error?: { message?: unknown } | string;
+      message?: unknown;
+    };
+    const words =
+      typeof body.error === 'object' && body.error !== null ? body.error.message : body.message;
+    if (typeof words === 'string') said = words;
+  } catch {
+    said = '';
+  }
+  said = said
+    .replace(/\b(sk|AIza)[-_A-Za-z0-9]{8,}/g, '[a key]')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 200);
+  return new Error(
+    `${who} returned status ${res.status}.${said === '' ? '' : ` It said: ${said}`}`,
+  );
+}
+
 /** The default model of each provider, when the admin names none. */
 export const DEFAULT_MODEL = {
   claude: 'claude-haiku-5-5',
@@ -343,7 +371,7 @@ export function aiCompleter(
           messages: [{ role: 'user', content: userPrompt }],
         }),
       });
-      if (!res.ok) throw new Error(`Claude returned status ${res.status}.`);
+      if (!res.ok) throw await refusal(res, 'Claude');
       const data = (await res.json()) as { content?: { type?: string; text?: string }[] };
       return (data.content?.find((part) => part.type === 'text')?.text ?? '').trim();
     }
@@ -362,7 +390,7 @@ export function aiCompleter(
           ],
         }),
       });
-      if (!res.ok) throw new Error(`AI provider returned status ${res.status}.`);
+      if (!res.ok) throw await refusal(res, 'OpenAI');
       const data = (await res.json()) as {
         choices?: { message?: { content?: string } }[];
       };
@@ -381,7 +409,7 @@ export function aiCompleter(
         contents: [{ parts: [{ text: `${system}\n\n${userPrompt}` }] }],
       }),
     });
-    if (!res.ok) throw new Error(`Gemini returned status ${res.status}.`);
+    if (!res.ok) throw await refusal(res, 'Gemini');
     const data = (await res.json()) as {
       candidates?: { content?: { parts?: { text?: string }[] } }[];
     };
@@ -456,7 +484,7 @@ export function aiResearcher(
             tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: how.maxSearches }],
           }),
         });
-        if (!res.ok) throw new Error(`Claude returned status ${res.status}.`);
+        if (!res.ok) throw await refusal(res, 'Claude');
         const data = (await res.json()) as { content?: Block[]; stop_reason?: string };
         for (const block of data.content ?? []) {
           if (block.type === 'text' && typeof block.text === 'string') {
@@ -489,7 +517,7 @@ export function aiResearcher(
           ...(reasons ? { reasoning: { effort: how.deep ? 'high' : 'low' } } : {}),
         }),
       });
-      if (!res.ok) throw new Error(`OpenAI returned status ${res.status}.`);
+      if (!res.ok) throw await refusal(res, 'OpenAI');
       const data = (await res.json()) as {
         output?: {
           type?: string;
@@ -528,7 +556,7 @@ export function aiResearcher(
         tools: [{ google_search: {} }],
       }),
     });
-    if (!res.ok) throw new Error(`Gemini returned status ${res.status}.`);
+    if (!res.ok) throw await refusal(res, 'Gemini');
     const data = (await res.json()) as {
       candidates?: {
         content?: { parts?: { text?: string }[] };
@@ -573,7 +601,7 @@ export async function listModels(
         '/models?limit=100',
       { headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' } },
     );
-    if (!res.ok) throw new Error(`Claude returned status ${res.status}.`);
+    if (!res.ok) throw await refusal(res, 'Claude');
     const data = (await res.json()) as {
       data?: {
         id?: string;
@@ -594,7 +622,7 @@ export async function listModels(
       (settings.baseUrl ?? 'https://api.openai.com/v1').replace(/\/+$/, '') + '/models',
       { headers: externalApiHeaders(apiKey) },
     );
-    if (!res.ok) throw new Error(`OpenAI returned status ${res.status}.`);
+    if (!res.ok) throw await refusal(res, 'OpenAI');
     const data = (await res.json()) as { data?: { id?: string }[] };
     return (data.data ?? [])
       .map((m) => m.id ?? '')
@@ -614,7 +642,7 @@ export async function listModels(
     '',
   );
   const res = await fetchFn(`${base}/models?pageSize=200&key=${encodeURIComponent(apiKey)}`);
-  if (!res.ok) throw new Error(`Gemini returned status ${res.status}.`);
+  if (!res.ok) throw await refusal(res, 'Gemini');
   const data = (await res.json()) as {
     models?: { name?: string; displayName?: string; supportedGenerationMethods?: string[] }[];
   };
