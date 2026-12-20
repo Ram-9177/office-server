@@ -2,13 +2,21 @@ import { z } from 'zod';
 import { OFFICE_CATALOGUE } from '../access';
 import { input, paged } from '../http/input';
 import { route, type RouteDefinition } from '../http/route';
-import { officeAsAWhole } from '../services/businesses';
+import {
+  businesses,
+  officeAsAWhole,
+  placeOfBusiness,
+  type BusinessRow,
+} from '../services/businesses';
 import { pageOf, withinReach } from '../services/reach';
 
 /**
  * The record of every act (law 9): who, the role used, when, what was done, on which record, and what
  * changed. It only grows. Whoever reads it sees the acts on the office as a whole, and the acts inside
  * the Businesses within their reach: what happened inside a limited Business shows only to those named.
+ * The acts on a Confidential paper (its filing, its versions and stamps, the Inbox drop it came from, a
+ * confidential register line) show only to those who may open that room (UAT, 20 Dec 2026: History
+ * showed such a paper's title to the whole office).
  */
 interface HistoryRow {
   id: string;
@@ -44,6 +52,17 @@ export const HISTORY_ROUTES: RouteDefinition[] = [
     async work({ tx, user, query, access }) {
       access.requireAt(officeAsAWhole(user.campusId));
       const reach = access.reachIn(user.campusId);
+      const within = await withinReach(
+        businesses(tx).where('campus_id', user.campusId),
+        reach,
+        'id',
+        'limited',
+      ).select<BusinessRow[]>('*');
+      const openRooms = within
+        .filter((each) => access.may('office.confidential.open', placeOfBusiness(each)))
+        .map((each) => each.id);
+      // Knex reads an empty list as "nothing matches": a made-up id keeps the SQL plain.
+      const opened = openRooms.length > 0 ? openRooms : ['00000000-0000-0000-0000-000000000000'];
 
       const found = tx
         .withSchema('office')
@@ -54,6 +73,39 @@ export const HISTORY_ROUTES: RouteDefinition[] = [
         .andWhere((either) => {
           void either.whereNull('history.business_id').orWhere((inside) => {
             withinReach(inside, reach);
+          });
+        })
+        .andWhere((shown) => {
+          void shown.whereIn('history.business_id', opened).orWhere((closedRoom) => {
+            void closedRoom
+              .whereRaw(
+                "coalesce(history.change -> 'after' ->> 'room', '') <> 'confidential' and coalesce(history.change -> 'before' ->> 'room', '') <> 'confidential' and coalesce(history.change ->> 'room', '') <> 'confidential'",
+              )
+              .whereNotExists((paper) => {
+                void paper
+                  .select(tx.raw('1'))
+                  .from('office.documents as cd')
+                  .whereRaw('cd.id = history.record_id')
+                  .where('cd.room', 'confidential')
+                  .whereNotIn('cd.business_id', opened);
+              })
+              .whereNotExists((drop) => {
+                void drop
+                  .select(tx.raw('1'))
+                  .from('office.arrivals as ca')
+                  .join('office.documents as cad', 'cad.id', 'ca.document_id')
+                  .whereRaw('ca.id = history.record_id')
+                  .where('cad.room', 'confidential')
+                  .whereNotIn('cad.business_id', opened);
+              })
+              .whereNotExists((line) => {
+                void line
+                  .select(tx.raw('1'))
+                  .from('office.register_entries as cr')
+                  .whereRaw('cr.id = history.record_id')
+                  .where('cr.confidential', true)
+                  .whereNotIn('cr.business_id', opened);
+              });
           });
         })
         .modify((q) => {

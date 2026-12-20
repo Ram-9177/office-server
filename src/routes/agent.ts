@@ -66,6 +66,28 @@ function jsonOf<T>(said: string): T | null {
 }
 
 /** The search that thinks, as a function: the route below, and the AI panel on a paper (Batch 18). */
+/**
+ * The words of a question that carry its meaning: question words, pronouns, "send", "about" and the
+ * like left out (UAT, 20 Dec 2026: with the AI off, "the reply we sent the Collector about the hostel
+ * land" found nothing, because every word had to be in the paper).
+ */
+const FILLER = new Set(
+  (
+    'a an the and or but of to in on at by for from with about into over under this that these those ' +
+    'what which who whom whose where when why how did do does done is are was were be been being ' +
+    'i me my we us our you your he him his she her they them their it its ' +
+    'send sent sending get got give gave find show tell need want please any some all every ' +
+    'last this next there here can could would should will shall may might must have has had ' +
+    'paper papers file files document documents thing things'
+  ).split(' '),
+);
+
+export function meaningWords(question: string): string[] {
+  return (question.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}'/.-]*/gu) ?? [])
+    .map((word) => word.replace(/[.'-]+$/, ''))
+    .filter((word) => word.length >= 2 && !FILLER.has(word));
+}
+
 export async function findInOffice(
   tx: Knex.Transaction,
   user: { userId: string; orgId: string; campusId: string },
@@ -76,8 +98,15 @@ export async function findInOffice(
   const office = officeAsAWhole(user.campusId);
   const ai = await runtimeAi(tx, user.campusId, body.model, { ...user, at: now, what: 'find' });
 
-  // 1. What to look for.
-  let queries = [body.question];
+  // 1. What to look for: the question; its meaning words, all of them; then any of them.
+  const meaning = meaningWords(body.question);
+  let queries = [
+    ...new Set([
+      body.question,
+      ...(meaning.length > 0 ? [meaning.join(' ')] : []),
+      ...(meaning.length > 1 ? [meaning.join(' or ')] : []),
+    ]),
+  ];
   if (ai.on) {
     try {
       const plan = jsonOf<{ queries?: unknown }>(

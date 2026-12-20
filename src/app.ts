@@ -80,6 +80,16 @@ export function buildApp(parts: AppParts): Express {
   if (parts.proxies !== undefined && parts.proxies > 0) app.set('trust proxy', parts.proxies);
   const limits = parts.limits ?? USUAL_LIMITS;
   const byAddress = limiter('sign-in', limits.signIn, (req) => req.ip ?? 'unknown');
+  // Signing in and the first password: only wrong tries count, so a whole office behind one address
+  // is never locked out by people signing in well (UAT, 20 Dec 2026). The forgotten-password mail and
+  // the setup page still count every call.
+  const wrongTriesByAddress = limiter(
+    'sign-in',
+    limits.signIn,
+    (req) => req.ip ?? 'unknown',
+    Date.now,
+    true,
+  );
 
   app.use(healthRouter);
   if (parts.dev !== undefined) {
@@ -103,7 +113,12 @@ export function buildApp(parts: AppParts): Express {
     // The office's own sign-in: whoever calls it has no pass yet, so it comes before the pass check.
     app.use(
       '/signin',
-      (req, res, next) => (req.method === 'POST' ? byAddress(req, res, next) : next()),
+      (req, res, next) => {
+        if (req.method !== 'POST') return next();
+        return req.path === '/' || req.path === '/first'
+          ? wrongTriesByAddress(req, res, next)
+          : byAddress(req, res, next);
+      },
       signInRouter({
         ...parts.signIn,
         db: parts.db,
