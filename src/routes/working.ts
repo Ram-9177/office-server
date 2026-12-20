@@ -1,6 +1,7 @@
 import type { Knex } from 'knex';
 import { cleanFile } from '../text/clean';
 import { z } from 'zod';
+import { checkedReason, reasonInput } from '../services/reasons';
 import { Refusal } from '../http/errors';
 import { input } from '../http/input';
 import { route, type RouteDefinition } from '../http/route';
@@ -483,8 +484,13 @@ export const WORKING_ROUTES: RouteDefinition[] = [
     path: '/revisions/:id/copy',
     permission: 'office.copy.make',
     kind: 'act',
-    input: { params: z.object({ id: input.id() }) },
-    async work({ tx, user, now, params, access, record, vault }) {
+    input: {
+      params: z.object({ id: input.id() }),
+      // Why it goes out, like a print (Batch 19's rule; UAT, 20 Dec 2026: the clean copy asked nothing).
+      body: z.strictObject({ reason: reasonInput }),
+    },
+    async work({ tx, user, now, params, body, access, record, vault }) {
+      const why = await checkedReason(tx, user.campusId, now, body.reason);
       const { revision, paper, place } = await lockRevision(tx, params.id, access);
       const current = currentOf(await revisionsOf(tx, paper.id));
       if (revision.withdrawn_at !== null) {
@@ -527,6 +533,7 @@ export const WORKING_ROUTES: RouteDefinition[] = [
           revisionId: revision.id,
           fileName: name,
           fingerprint: revision.fingerprint,
+          reason: why,
         },
       });
       return {

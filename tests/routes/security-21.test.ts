@@ -139,6 +139,48 @@ describe('too many calls are refused (point 11)', () => {
     expect(res.headers['retry-after']).toBeDefined();
   });
 
+  it('a whole office signing in from one address is not locked out: only wrong tries count (UAT, 20 Dec)', async () => {
+    const app = realApp(db, {
+      clock,
+      signIn,
+      limits: {
+        signIn: { most: 3, seconds: 600 },
+        everyCall: { most: 600, seconds: 60 },
+        costly: { most: 40, seconds: 60 },
+      },
+    });
+    // Two people sign in for the first time (each choosing a password), then sign in three times more:
+    // eight good sign-ins from one office address, far past a limit of three.
+    for (const [person, name] of [
+      [PERSON.anand, 'anand-office'],
+      [PERSON.drIyer, 'driyer-office'],
+    ] as const) {
+      const given = (await as(PERSON.msFarah).post('/logins', { userId: person.id, login: name }))
+        .body as { temporaryPassword: string };
+      const first = await request(app).post('/signin/first').send({
+        login: name,
+        password: given.temporaryPassword,
+        newPassword: 'monsoon over the godavari',
+      });
+      expect(first.status).toBe(200);
+      for (let i = 0; i < 3; i += 1) {
+        const again = await request(app)
+          .post('/signin')
+          .send({ login: name, password: 'monsoon over the godavari' });
+        expect(again.status).toBe(200);
+      }
+    }
+    // Wrong tries still count, and the fourth wrong one waits.
+    for (let i = 0; i < 3; i += 1) {
+      expect((await request(app).post('/signin').send({ login: 'x', password: 'y' })).status).toBe(
+        401,
+      );
+    }
+    expect(
+      no(await request(app).post('/signin').send({ login: 'x', password: 'y' })).slice(0, 2),
+    ).toEqual([429, 'TOO_MANY']);
+  });
+
   it('one person: every call, and the costly ones more tightly; another person is not held up', async () => {
     const app = realApp(db, {
       clock,
