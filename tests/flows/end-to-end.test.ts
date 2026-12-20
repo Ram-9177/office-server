@@ -6,7 +6,7 @@ import { CAMPUS, ORG, PERSON } from '../../src/db/seeds/people-and-structure';
 import { resetDatabase } from '../../src/db/setup';
 import { adminOfTestDb, appOfTestDb } from '../db/support';
 import { realApp } from '../support/app';
-import { no, office } from '../support/office';
+import { no, office, REASON } from '../support/office';
 import { clockAt, platform } from '../support/passes';
 
 /**
@@ -165,7 +165,7 @@ describe('2. a paper: drop, file, work, stamp Final, send, find', () => {
   });
 
   it('the clean copy for outside carries no revision in its name', async () => {
-    const copy = await as(PERSON.suresh).post(`/revisions/${made.rev1}/copy`);
+    const copy = await as(PERSON.suresh).post(`/revisions/${made.rev1}/copy`, { reason: REASON });
     expect(copy.status).toBe(201);
     expect(String(copy.headers['content-disposition'])).not.toMatch(/rev|v\d|final/i);
   });

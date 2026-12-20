@@ -5,7 +5,7 @@ import { PERSON } from '../../src/db/seeds/people-and-structure';
 import { resetDatabase } from '../../src/db/setup';
 import { fingerprintOf } from '../../src/vault';
 import { adminOfTestDb, appOfTestDb } from '../db/support';
-import { column, headOfficeVault, no, office } from '../support/office';
+import { column, headOfficeVault, no, office, REASON } from '../support/office';
 import { clockAt, NOW } from '../support/passes';
 
 let admin: Knex;
@@ -386,10 +386,31 @@ describe('a clean copy for outside, and the copy kept inside', () => {
     expect((await as(PERSON.msFarah).fetch(`/revisions/${current?.id}/content`)).status).toBe(403);
   });
 
+  it('a clean copy for outside asks why and for whom, like a print, and the history keeps it (UAT, 20 Dec)', async () => {
+    const [current] = (await card(dpr)).revisions;
+    const bare = await as(PERSON.suresh).post(`/revisions/${current?.id}/copy`);
+    expect(no(bare).slice(0, 2)).toEqual([400, 'INVALID_INPUT']);
+    const odd = await as(PERSON.suresh).post(`/revisions/${current?.id}/copy`, {
+      reason: { pick: 'Because', note: 'To nobody in particular' },
+    });
+    expect(no(odd).slice(0, 2)).toEqual([400, 'NO_SUCH_REASON']);
+    const given = await as(PERSON.suresh).post(`/revisions/${current?.id}/copy`, {
+      reason: { pick: 'To the bank', note: 'SBI Tenali, for the loan file' },
+    });
+    expect(given.status).toBe(201);
+    const history = (await as(PERSON.anand).get(`/history?recordId=${dpr}`)).body as {
+      rows: { change: { reason?: { pick: string; note: string } } }[];
+    };
+    expect(history.rows[0]?.change.reason).toEqual({
+      pick: 'To the bank',
+      note: 'SBI Tenali, for the loan file',
+    });
+  });
+
   it('the copy that leaves carries the title and nothing of its revision, and is written down', async () => {
     const [current] = (await card(dpr)).revisions;
     const res = await as(PERSON.suresh)
-      .post(`/revisions/${current?.id}/copy`)
+      .post(`/revisions/${current?.id}/copy`, { reason: REASON })
       .buffer(true)
       .parse((raw, done) => {
         const parts: Buffer[] = [];
@@ -414,15 +435,17 @@ describe('a clean copy for outside, and the copy kept inside', () => {
     const seen = await card(dpr);
     const older = seen.revisions[1];
 
-    expect(no(await as(PERSON.suresh).post(`/revisions/${older?.id}/copy`))).toEqual([
-      409,
-      'NOT_CURRENT',
-      'This is not the current final. Send Rev 5 instead.',
-    ]);
+    expect(
+      no(await as(PERSON.suresh).post(`/revisions/${older?.id}/copy`, { reason: REASON })),
+    ).toEqual([409, 'NOT_CURRENT', 'This is not the current final. Send Rev 5 instead.']);
     // The admin does not read papers, so she sends none.
-    expect((await as(PERSON.msFarah).post(`/revisions/${seen.revisions[0]?.id}/copy`)).status).toBe(
-      403,
-    );
+    expect(
+      (
+        await as(PERSON.msFarah).post(`/revisions/${seen.revisions[0]?.id}/copy`, {
+          reason: REASON,
+        })
+      ).status,
+    ).toBe(403);
   });
 });
 
@@ -466,11 +489,9 @@ describe('withdrawing a stamped copy', () => {
         name: rev5?.fileName ?? '',
       }),
     ).toBeDefined();
-    expect(no(await as(PERSON.babu).post(`/revisions/${rev5?.id}/copy`))).toEqual([
-      409,
-      'WITHDRAWN',
-      'This stamped copy was withdrawn. It is not sent outside.',
-    ]);
+    expect(
+      no(await as(PERSON.babu).post(`/revisions/${rev5?.id}/copy`, { reason: REASON })),
+    ).toEqual([409, 'WITHDRAWN', 'This stamped copy was withdrawn. It is not sent outside.']);
     // Pressed twice: withdrawn once, and the first reason stands.
     expect(
       (await as(PERSON.babu).post(`/revisions/${rev5?.id}/withdraw`, { reason: 'Again' })).status,

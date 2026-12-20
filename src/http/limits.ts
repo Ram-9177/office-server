@@ -39,6 +39,13 @@ export function limiter(
   limit: Limit,
   keyOf: (req: Request) => string | null,
   now: () => number = Date.now,
+  /**
+   * Count only the calls that were refused (a wrong password, a wrong form). A whole office signs in
+   * from one internet address, so a good sign-in must not use up the address's tries (UAT, 20 Dec
+   * 2026: the 11th person signing in at training would have waited 10 minutes). A login's own five
+   * wrong tries are counted apart, by the sign-in itself.
+   */
+  failuresOnly = false,
 ): RequestHandler {
   const counts = new Map<string, { start: number; count: number }>();
   let swept = now();
@@ -57,9 +64,19 @@ export function limiter(
     }
     const seen = counts.get(key);
     const mine = seen === undefined || at - seen.start >= windowMs ? { start: at, count: 0 } : seen;
-    mine.count += 1;
     counts.set(key, mine);
-    if (mine.count > limit.most) {
+    if (failuresOnly) {
+      if (mine.count < limit.most) {
+        res.on('finish', () => {
+          if (res.statusCode >= 400 && res.statusCode !== 429) mine.count += 1;
+        });
+        next();
+        return;
+      }
+    } else {
+      mine.count += 1;
+    }
+    if (mine.count > limit.most || (failuresOnly && mine.count >= limit.most)) {
       const wait = Math.max(1, Math.ceil((mine.start + windowMs - at) / 1000));
       res
         .status(429)

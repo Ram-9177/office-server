@@ -324,6 +324,18 @@ describe('the search that thinks', () => {
     expect(body.papers.map((p) => p.id)).toEqual(expect.arrayContaining([paperId, secretId]));
   });
 
+  it('without the AI, a plain question still finds the paper: its filler words are left out (UAT, 20 Dec)', async () => {
+    const res = await as(PERSON.suresh).post('/ai/find', {
+      question: 'what did we send about the hostel block for the girls?',
+    });
+    expect(res.status).toBe(200);
+    const body = res.body as { by: string; lookedFor: string[]; papers: { id: string }[] };
+    expect(body.by).toBe('search');
+    expect(body.lookedFor).toContain('hostel block girls');
+    expect(body.papers.map((p) => p.id)).toContain(paperId);
+    expect(body.papers.map((p) => p.id)).not.toContain(secretId);
+  });
+
   it('never finds a Confidential paper for someone the room is closed to', async () => {
     const res = await as(PERSON.suresh).post('/ai/find', { question: 'hostel' });
     const ids = (res.body as { papers: { id: string }[] }).papers.map((p) => p.id);
