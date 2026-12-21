@@ -1,4 +1,5 @@
 import type { Knex } from 'knex';
+import { dayOnly } from '../services/documents';
 import { externalApiHeaders } from '../auth/external';
 import { addEntry, registerEntries } from '../services/registers';
 import { documents, type DocumentRow } from '../services/documents';
@@ -142,10 +143,8 @@ export const mailNotices = (tx: Knex.Transaction) => tx.withSchema('office').tab
 const NEWSLETTER_HINT = /\b(unsubscribe|newsletter|list-unsubscribe)\b/i;
 
 export function showMailbox(row: MailboxRow & { owner_name?: string | null }) {
-  const startDate =
-    row.start_date instanceof Date
-      ? row.start_date.toISOString().slice(0, 10)
-      : String(row.start_date).slice(0, 10);
+  // A date column comes back as midnight on this machine's calendar: read it the same way (21 Dec 2026).
+  const startDate = dayOnly(row.start_date) ?? '';
   return {
     id: row.id,
     address: row.address,
@@ -206,11 +205,11 @@ export async function ingestMailboxMessages(
   incoming: readonly IncomingMail[],
   at: Date,
 ): Promise<{ imported: number; deduplicated: number; outwardAdded: number; draftNotices: number }> {
-  const startDay =
-    mailbox.start_date instanceof Date
-      ? mailbox.start_date.toISOString().slice(0, 10)
-      : String(mailbox.start_date).slice(0, 10);
-  const startCutoff = new Date(`${startDay}T00:00:00.000Z`);
+  // The start day is India's: from midnight in India, read off the date column as this machine's
+  // calendar holds it (21 Dec 2026: on a UTC server the first 5½ hours of the day were left out, on an
+  // India-time machine the day before came in).
+  const startDay = dayOnly(mailbox.start_date) ?? '1970-01-01';
+  const startCutoff = new Date(`${startDay}T00:00:00.000+05:30`);
 
   let imported = 0;
   let deduplicated = 0;

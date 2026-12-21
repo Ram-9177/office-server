@@ -2,6 +2,7 @@ import type { Knex } from 'knex';
 import { connectionOf, outboundFetch, secretOf } from '../connections/store';
 import { Secret } from '../secret';
 import { z } from 'zod';
+import { dayOnly } from '../services/documents';
 import { mailReaderOf } from '../services/mail-reach';
 import {
   aiCache,
@@ -426,7 +427,7 @@ export const AI_ROUTES: RouteDefinition[] = [
             kind: 'register',
             id: r.id,
             label: `Register ${r.number}: ${r.subject}`,
-            excerpt: `${r.direction} · ${r.party} (${r.entry_date instanceof Date ? r.entry_date.toISOString().slice(0, 10) : String(r.entry_date)})`,
+            excerpt: `${r.direction} · ${r.party} (${dayOnly(r.entry_date) ?? ''})`,
           });
         }
       }
