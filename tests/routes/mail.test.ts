@@ -347,4 +347,43 @@ describe('mailboxes and ingested office mail', () => {
     const guest = await request(office(db).app).get('/mail');
     expect(guest.status).toBe(401);
   });
+
+  it('a mail is dated by India’s day: one at 00:30 on the start day is taken, and filed with that day (21 Dec)', async () => {
+    // 31 Oct 19:00 in UTC is 1 Nov 00:30 in India: inside a mailbox that starts on 1 Nov.
+    const synced = await as(PERSON.babu).post(`/mailboxes/${babuBoxId}/sync`, {
+      messages: [
+        {
+          internetMessageId: '<after-midnight@example.edu>',
+          subject: 'Night circular from the Registrar',
+          sender: 'registrar@example.edu',
+          recipients: 'babu@chairmansoffice.edu',
+          folder: 'Inbox',
+          sentAt: '2026-10-31T19:00:00Z',
+          bodyText: 'Sent just after midnight, India time.',
+        },
+        {
+          // 31 Oct at noon in India: the day before the mailbox starts, so it is left out.
+          internetMessageId: '<day-before@example.edu>',
+          subject: 'Afternoon note the day before',
+          sender: 'registrar@example.edu',
+          recipients: 'babu@chairmansoffice.edu',
+          folder: 'Inbox',
+          sentAt: '2026-10-31T06:30:00Z',
+          bodyText: 'Sent the day before the start, India time.',
+        },
+      ],
+    });
+    expect(synced.body).toMatchObject({ imported: 1 });
+    const found = (await as(PERSON.babu).get('/mail?q=Night%20circular')).body as {
+      rows: { id: string }[];
+    };
+    const filed = await as(PERSON.babu).post(`/mail/${found.rows[0]!.id}/file`, {
+      matterId: MATTER.hostelDpr.id,
+      room: 'records',
+      docType: 'letter',
+      title: 'Night circular from the Registrar',
+    });
+    expect(filed.status).toBe(201);
+    expect((filed.body as { docDate: string }).docDate).toBe('2026-11-01');
+  });
 });

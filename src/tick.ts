@@ -40,27 +40,28 @@ export async function beat(deps: TickDeps): Promise<boolean> {
   if (office === undefined) return false;
   const vault = deps.vaults.of(office);
   const at = deps.clock.now();
-  await deps.db.transaction(async (tx) => {
-    await setScope(tx, {
-      orgId: office.orgId,
-      campusId: office.campusId,
-      campusScope: 'SINGLE',
-      allowedCampuses: [],
-    });
-    // The heartbeat acts for the office as a whole: every Business's folder code is known to it.
-    await runSyncTick(tx, vault, office, at, { may: () => true });
-  });
-  if (deps.afterBeat !== undefined) {
-    await deps.db.transaction(async (tx) => {
+  const inScope = (work: (tx: Knex.Transaction) => Promise<unknown>) =>
+    deps.db.transaction(async (tx) => {
       await setScope(tx, {
         orgId: office.orgId,
         campusId: office.campusId,
         campusScope: 'SINGLE',
         allowedCampuses: [],
       });
-      await deps.afterBeat!(tx, office, at, vault);
+      await work(tx);
     });
+  // Each half runs whatever happened to the other (21 Dec 2026): when Microsoft cannot be reached, the
+  // texts, summaries and mail of the rest of the beat still go on; then every failure is told.
+  const failed: unknown[] = [];
+  // The heartbeat acts for the office as a whole: every Business's folder code is known to it.
+  await inScope((tx) => runSyncTick(tx, vault, office, at, { may: () => true })).catch((err) =>
+    failed.push(err),
+  );
+  if (deps.afterBeat !== undefined) {
+    await inScope((tx) => deps.afterBeat!(tx, office, at, vault)).catch((err) => failed.push(err));
   }
+  if (failed.length === 1) throw failed[0];
+  if (failed.length > 1) throw new Error(failed.map(messageOf).join('; then '));
   return true;
 }
 
