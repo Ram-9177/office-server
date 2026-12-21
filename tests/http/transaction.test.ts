@@ -2,6 +2,7 @@ import express, { type Express } from 'express';
 import type { Knex } from 'knex';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { resetDatabase } from '../../src/db/setup';
 import { mintPass, requirePass } from '../../src/auth';
 import { CAMPUS, PERSON, ORG } from '../../src/db/seeds/people-and-structure';
 import { createErrorHandler, notFound, Refusal } from '../../src/http/errors';
@@ -18,6 +19,9 @@ beforeAll(async () => {
   admin = adminOfTestDb();
   db = appOfTestDb();
   root = superuserOfTestDb();
+  // Counts below are the seed's people: start from the seed, whatever the file before left
+  // (21 Dec 2026: on GitHub a file that adds a person ran just before this one).
+  await resetDatabase(admin);
   await makeNotesTable(admin);
   await root.raw('truncate office.test_notes');
 });

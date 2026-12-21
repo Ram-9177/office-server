@@ -1,4 +1,5 @@
 import type { Knex } from 'knex';
+import { indiaDay } from '../services/revisions';
 import { z } from 'zod';
 import { mailReaderOf } from '../services/mail-reach';
 import { mailAccounts, type MailAccountRow } from '../mail/accounts';
@@ -531,7 +532,8 @@ export const MAIL_ROUTES: RouteDefinition[] = [
           status:
             body.room === 'records' ? 'record' : body.room === 'library' ? 'reference' : 'draft',
           party: body.party ?? (mail.sender || null),
-          doc_date: body.docDate ?? mail.sent_at.toISOString().slice(0, 10),
+          // India's day the mail came on, not the UTC one (21 Dec 2026).
+          doc_date: body.docDate ?? indiaDay(mail.sent_at),
           ref_no: body.refNo,
           summary: body.summary,
           origin: 'mail',
