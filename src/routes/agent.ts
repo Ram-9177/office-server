@@ -9,6 +9,7 @@ import {
   type BusinessRow,
 } from '../services/businesses';
 import { documents } from '../services/documents';
+import { DOC_TYPES } from '../services/kinds';
 import { withinReach } from '../services/reach';
 import { OFFICE_SETTINGS, SETTING_DEFAULTS, readSetting } from '../services/settings';
 import { mailMessages, visibleMail } from '../mail';
@@ -37,6 +38,10 @@ interface PaperHit {
   status: string;
   current_revision: string | null;
   code: string;
+  matter: string;
+  doc_type: string;
+  party: string | null;
+  ref_no: string | null;
   body: string | null;
   summary: string | null;
 }
@@ -145,6 +150,7 @@ export async function findInOffice(
     const like = `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
     const rows = await documents(tx)
       .join('businesses', 'businesses.id', 'documents.business_id')
+      .join('matters', 'matters.id', 'documents.matter_id')
       .leftJoin('document_texts', 'document_texts.document_id', 'documents.id')
       .where('documents.campus_id', user.campusId)
       .whereNull('documents.removed_at')
@@ -182,6 +188,10 @@ export async function findInOffice(
         'documents.status',
         'documents.current_revision',
         'businesses.code',
+        'matters.title as matter',
+        'documents.doc_type',
+        'documents.party',
+        'documents.ref_no',
         tx.raw('left(document_texts.body, 3000) as body'),
         tx.raw(
           `(select vt.summary from office.version_texts vt join office.versions v on v.id = vt.version_id
@@ -293,6 +303,12 @@ export async function findInOffice(
       id: p.id,
       title: p.title,
       business: p.code,
+      // The badges of a found paper (22 Dec, Sri): its subfolder, its tags and its state.
+      matter: p.matter,
+      docTypeLabel: (DOC_TYPES as Record<string, string>)[p.doc_type] ?? p.doc_type,
+      party: p.party,
+      refNo: p.ref_no,
+      status: p.status,
       room: p.room,
       final: p.status === 'final' ? p.current_revision : null,
       summary: paperSummary.get(p.id) ?? p.summary ?? (firstLines(p.body) || null),
