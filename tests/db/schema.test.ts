@@ -105,6 +105,10 @@ describe('where things live', () => {
         'connections',
         // The words and summary of each version (Batch 17).
         'version_texts',
+        // The Assistant (Batch 37): each person's own chats, their messages, the words of their files.
+        'assistant_chats',
+        'assistant_messages',
+        'assistant_files',
         // The office's letterheads (Batch 17).
         'letterheads',
         // The note a person leaves when they finish editing (Batch 17).

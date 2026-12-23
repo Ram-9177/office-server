@@ -32,6 +32,7 @@ import * as firstPasswordExpiry from './20261210110000_first_password_expiry';
 import * as noAuthenticator from './20261211120000_no_authenticator';
 import * as editorDrafts from './20261216090000_editor_drafts';
 import * as searchAtScale from './20261223100000_search_at_scale';
+import * as assistant from './20261223120000_assistant';
 
 export interface OfficeMigration {
   /** The file's name without `.ts`: a date, a time, then what it does. Knex records it and runs in this order. */
@@ -83,6 +84,7 @@ export const MIGRATIONS: readonly OfficeMigration[] = [
   { name: '20261211120000_no_authenticator', ...noAuthenticator },
   { name: '20261216090000_editor_drafts', ...editorDrafts },
   { name: '20261223100000_search_at_scale', ...searchAtScale },
+  { name: '20261223120000_assistant', ...assistant },
 ];
 
 /** How Knex is given the list above. */
