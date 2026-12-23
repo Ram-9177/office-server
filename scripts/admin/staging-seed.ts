@@ -8,6 +8,7 @@ import { CAMPUS, PERSON } from '../../src/db/seeds/people-and-structure';
 import { resetDatabase } from '../../src/db/setup';
 import { hashPassword, temporaryPassword } from '../../src/signin/secrets';
 import { fillYear } from '../load/year-data';
+import { stagingLogin, useStagingNames } from './staging-names';
 import { loadEnv, run } from '../db/lib/run';
 
 /**
@@ -72,6 +73,8 @@ async function main(): Promise<void> {
         ([, p]) =>
           p.campusId === CAMPUS.aMain.id && SEEDED_ROLES.some((role) => role.user_id === p.id),
       );
+      // The office's own names on staging (21 Dec): Sriram the admin, KVK Rao the Chairman, Vinay...
+      await useStagingNames(trx);
       const at = new Date();
       for (const [key, person] of people) {
         const password = temporaryPassword();
@@ -82,7 +85,7 @@ async function main(): Promise<void> {
             org_id: person.orgId,
             campus_id: person.campusId,
             user_id: person.id,
-            login: key.toLowerCase(),
+            login: stagingLogin(key),
             password_hash: await hashPassword(password),
             must_change: true,
             password_set_at: at,
@@ -94,7 +97,7 @@ async function main(): Promise<void> {
           .map((role) => role.role.replace(/_/g, ' '))
           .filter((role, at, all) => all.indexOf(role) === at)
           .join(', ');
-        printed.push(`  ${key.toLowerCase().padEnd(10)} ${password}   ${roles}`);
+        printed.push(`  ${stagingLogin(key).padEnd(10)} ${password}   ${roles}`);
       }
       await fillYear(trx, papers);
     });
