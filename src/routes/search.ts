@@ -1,4 +1,6 @@
+import type { Knex } from 'knex';
 import { z } from 'zod';
+import type { Vault } from '../vault';
 import { mailReaderOf } from '../services/mail-reach';
 import { OFFICE_CATALOGUE } from '../access';
 import { input, paged } from '../http/input';
@@ -48,6 +50,39 @@ const PAPER_COLUMNS = [
   'documents.updated_at',
 ] as const;
 
+/** How long Search waits for Microsoft's own search before going on without it (Batch 37). */
+export const MICROSOFT_SEARCH_MS = 3000;
+
+/**
+ * The vault items Microsoft's own search finds for these words, but only while some papers of this office
+ * wait to have their words read: once every file is read, the office's own indexes find everything, and
+ * no call to Microsoft is made. A slow or failing Microsoft is waited for 3 seconds at most.
+ */
+async function foundByMicrosoft(
+  tx: Knex.Transaction,
+  vault: Vault,
+  words: string,
+  campusId: string,
+): Promise<string[]> {
+  if (vault.search === undefined) return [];
+  const waiting = await documents(tx)
+    .leftJoin('document_texts', 'document_texts.document_id', 'documents.id')
+    .where('documents.campus_id', campusId)
+    .whereNull('documents.removed_at')
+    .whereNull('document_texts.id')
+    .first<{ id: string } | undefined>('documents.id');
+  if (waiting === undefined) return [];
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<string[]>((done) => {
+    timer = setTimeout(() => done([]), MICROSOFT_SEARCH_MS);
+  });
+  try {
+    return await Promise.race([vault.search(words).catch(() => []), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Up to this many papers holding the words in order, an exact search also checks them letter by letter. */
 const CHECK_LETTERS_UP_TO = 3000;
 
@@ -91,7 +126,7 @@ export const SEARCH_ROUTES: RouteDefinition[] = [
         mailPage: z.coerce.number().int().min(1).max(10_000).optional(),
       }),
     },
-    async work({ tx, user, query, access }) {
+    async work({ tx, user, query, access, vault }) {
       const reach = access.reachIn(user.campusId);
       const within = await withinReach(
         businesses(tx).where('campus_id', user.campusId),
@@ -161,6 +196,12 @@ export const SEARCH_ROUTES: RouteDefinition[] = [
                 ),
             )
         : matchingPapers(tx, query.q, user.campusId);
+      // While files are still being read (300 GB coming in), Microsoft's own search finds the ones the
+      // server has not read yet, by their name and the words Microsoft read (Batch 37).
+      const notReadYet = exact ? [] : await foundByMicrosoft(tx, vault, query.q, user.campusId);
+      if (notReadYet.length > 0) {
+        void matching.union(office('documents').select('id').whereIn('vault_item_id', notReadYet));
+      }
 
       await joinWholeLists(tx);
       const papers = documents(tx)
@@ -382,6 +423,9 @@ export const SEARCH_ROUTES: RouteDefinition[] = [
             // Where the words were found inside the file, with the matching words marked. Nothing when
             // the paper was found by its title or its tags.
             snippet: row.snippet,
+            // False while the server has not read the file's words yet: found by its name, its tags or
+            // Microsoft's own search (Batch 37).
+            wordsRead: row.text_state !== null,
             updatedAt: row.updated_at.toISOString(),
             // What the paper says, in a few sentences: the AI's summary of its newest version, or the typed one.
             summary:

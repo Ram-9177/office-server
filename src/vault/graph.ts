@@ -581,7 +581,47 @@ export function microsoftGraphVaults(
       return item?.webUrl ?? null;
     };
 
-    return { put, save, read, stat, find, versions, copy, rename, remove, changes, editLink };
+    // How full the OneDrive is (Batch 37): Microsoft keeps the drive's quota on the drive itself.
+    const space: NonNullable<Vault['space']> = async () => {
+      const res = await graphRequest(driveBase);
+      if (!res.ok) return null;
+      const drive = (await res.json()) as { quota?: { used?: unknown; total?: unknown } };
+      const used = drive.quota?.used;
+      const total = drive.quota?.total;
+      return typeof used === 'number' && typeof total === 'number' && total > 0
+        ? { usedBytes: used, totalBytes: total }
+        : null;
+    };
+
+    // Microsoft's own search of the drive, by name and by the words it has indexed (Batch 37). Only the
+    // files under this office's folder count; the rest of the drive is not the office's.
+    const search: NonNullable<Vault['search']> = async (words) => {
+      const asked = words.replace(/'/g, "''");
+      const res = await graphRequest(
+        `${driveBase}/root/search(q='${encodeURIComponent(asked)}')?$top=50&$select=id,name,parentReference`,
+      );
+      if (!res.ok) return [];
+      const found = (await res.json()) as { value?: GraphDriveItem[] };
+      return (found.value ?? [])
+        .filter((item) => whereFromParentPath(prefix, item) !== undefined)
+        .map((item) => item.id);
+    };
+
+    return {
+      put,
+      save,
+      read,
+      stat,
+      find,
+      versions,
+      copy,
+      rename,
+      remove,
+      changes,
+      editLink,
+      space,
+      search,
+    };
   }
 
   return { of };

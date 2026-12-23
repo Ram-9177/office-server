@@ -115,6 +115,11 @@ export const OFFICE_SETTINGS = defineSettings({
     label: 'The longest voice note, in minutes (default 5)',
     value: z.number().int().min(1).max(15),
   },
+  'files.read_seconds': {
+    label:
+      'How many seconds of each minute the server spends reading the words of new files, so they can be searched (default 30)',
+    value: z.number().int().min(5).max(50),
+  },
 });
 
 /** The reasons offered when nobody has set the list. */
@@ -144,6 +149,7 @@ export const SETTING_DEFAULTS = {
   'ai.most_level': 3,
   'ai.daily_per_person': 150,
   'ai.monthly_office': 4000,
+  'files.read_seconds': 30,
 } as const;
 
 const values = (tx: Knex.Transaction) => tx.withSchema('office').table('setting_values');

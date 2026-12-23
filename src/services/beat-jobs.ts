@@ -15,11 +15,37 @@ import { OFFICE_SETTINGS, SETTING_DEFAULTS, readSetting } from './settings';
  */
 export const VERSIONS_A_BEAT = 10;
 export const SUMMARIES_A_BEAT = 5;
+/**
+ * Batch 37 (Sri: 300 GB to bring in): the heartbeat reads for a time each minute (`files.read_seconds`,
+ * an admin's setting), up to this many papers and this many versions. A faster server reads more.
+ */
+export const PAPERS_A_BEAT = 500;
+export const VERSIONS_BY_TIME = 500;
+
+/** How many seconds of each minute go to reading new files (an admin's setting, Batch 37). */
+export async function readingSeconds(
+  tx: Knex.Transaction,
+  campusId: string,
+  at: Date,
+): Promise<number> {
+  return (
+    (await readSetting(
+      tx,
+      OFFICE_SETTINGS,
+      'files.read_seconds',
+      { campusId, businessId: null },
+      at,
+    )) ?? SETTING_DEFAULTS['files.read_seconds']
+  );
+}
 
 export const versionTexts = (tx: Knex.Transaction) =>
   tx.withSchema('office').table('version_texts');
 
 interface WaitingVersion {
+  /** The words of the paper read from this same file, if they were (Batch 37). */
+  paper_state: string | null;
+  paper_body: string | null;
   id: string;
   org_id: string;
   campus_id: string;
@@ -36,12 +62,22 @@ export async function readVersionTexts(
   campusId: string,
   at: Date,
   most = VERSIONS_A_BEAT,
+  /** Read until this moment (`performance.now()`), as the heartbeat does since Batch 37. */
+  until?: number,
 ): Promise<number> {
   const waiting = await tx
     .withSchema('office')
     .table('versions')
     .join('documents', 'documents.id', 'versions.document_id')
     .leftJoin('version_texts', 'version_texts.version_id', 'versions.id')
+    // The words of the paper, when they were read from this very file (Batch 37): copied, not read twice.
+    .leftJoin('document_texts', function sameFile() {
+      this.on('document_texts.document_id', '=', 'versions.document_id').andOn(
+        'document_texts.fingerprint',
+        '=',
+        'versions.fingerprint',
+      );
+    })
     .where('versions.campus_id', campusId)
     .whereNull('documents.removed_at')
     .whereNull('version_texts.id')
@@ -56,16 +92,24 @@ export async function readVersionTexts(
       'versions.size',
       'documents.ext',
       'documents.vault_item_id',
+      'document_texts.state as paper_state',
+      'document_texts.body as paper_body',
     );
   let done = 0;
   for (const version of waiting) {
+    if (until !== undefined && performance.now() >= until) break;
     const kind = version.ext.toLowerCase();
     let state: 'read' | 'unreadable' | 'too_big' = 'unreadable';
     let body: string | null = null;
     let readings: ReturnType<typeof readingsOf> | null = null;
     try {
       if (Number(version.size) > MOST_BYTES) state = 'too_big';
-      else if (READERS.includes(kind) || (HEAVY.has(kind) && canRead(kind))) {
+      else if (version.paper_state === 'read' && version.paper_body !== null && kind !== 'docx') {
+        // The paper's words were read from this very file: a PDF or a scan is not read a second time.
+        // (A Word file is, for the paragraphs the trace and the history trail keep of each version.)
+        state = 'read';
+        body = version.paper_body;
+      } else if (READERS.includes(kind) || (HEAVY.has(kind) && canRead(kind))) {
         const bytes = await vault.read(version.vault_item_id, version.vault_version_id);
         const got = HEAVY.has(kind) ? await readWithTools(bytes, kind) : extractText(bytes, kind);
         if (got.text.trim() !== '') {
@@ -215,7 +259,16 @@ export async function afterEachBeat(
   vault?: Vault,
 ): Promise<void> {
   if (vault !== undefined) {
-    await readVersionTexts(tx, vault, office.campusId, at);
+    // Batch 37: for a third of the reading time; most versions take the words their paper already has.
+    const budget = await readingSeconds(tx, office.campusId, at);
+    await readVersionTexts(
+      tx,
+      vault,
+      office.campusId,
+      at,
+      VERSIONS_BY_TIME,
+      performance.now() + (budget * 1000) / 3,
+    );
     await keepParagraphs(tx, vault, office.campusId);
   }
   await summariseVersions(tx, office.campusId, at);

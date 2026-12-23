@@ -155,6 +155,14 @@ function startMockGraphServer() {
         return;
       }
 
+      // Batch 37: the drive itself, with its quota.
+      if (req.method === 'GET' && pathname === '/drives/drive-1') {
+        sendJson(res, 200, {
+          id: 'drive-1',
+          quota: { used: 322_122_547_200, total: 1_099_511_627_776, state: 'normal' },
+        });
+        return;
+      }
       if (knobs.throttle > 0 && pathname.startsWith('/drives/')) {
         knobs.throttle -= 1;
         res.writeHead(429, { 'Content-Type': 'application/json', 'Retry-After': '0' });
@@ -632,5 +640,12 @@ describe('Microsoft Graph Drive vault contract', () => {
     );
     expect(put.name).toBe('slow-down.txt');
     expect(knobs.throttle).toBe(0);
+  });
+
+  it('says how full the OneDrive is, from the quota Microsoft keeps on the drive (Batch 37)', async () => {
+    expect(await vault().space?.()).toEqual({
+      usedBytes: 322_122_547_200,
+      totalBytes: 1_099_511_627_776,
+    });
   });
 });

@@ -4,6 +4,7 @@ import type { Vault } from '../vault';
 import { lookInInbox } from './arrivals';
 import { lookInWorking } from './revisions';
 import { readStaleTexts } from './texts';
+import { PAPERS_A_BEAT, readingSeconds } from './beat-jobs';
 
 export interface SyncTickResult {
   arrived: number;
@@ -35,7 +36,17 @@ export async function runSyncTick(
 ): Promise<SyncTickResult> {
   const seen = await lookInInbox(tx, vault, office, at, access);
   const worked = await lookInWorking(tx, vault, office, at);
-  const read = await readStaleTexts(tx, vault, office.campusId, at);
+  // Batch 37: the heartbeat reads new files for two thirds of its reading time each minute, not three
+  // heavy ones: 80,000 old files took weeks that way. The rest of the time is for the versions.
+  const budget = await readingSeconds(tx, office.campusId, at);
+  const read = await readStaleTexts(
+    tx,
+    vault,
+    office.campusId,
+    at,
+    PAPERS_A_BEAT,
+    performance.now() + (budget * 1000 * 2) / 3,
+  );
   return {
     ...seen,
     ...worked,

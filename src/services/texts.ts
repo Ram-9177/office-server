@@ -114,6 +114,11 @@ export async function readStaleTexts(
   campusId: string,
   at: Date,
   most = 25,
+  /**
+   * The heartbeat's way (Batch 37): read until this moment (`performance.now()`), up to `most` papers and
+   * any number of heavy ones. A look a person asks for keeps the old way: a few, quickly.
+   */
+  until?: number,
 ): Promise<number> {
   const stale = await documents(tx)
     .leftJoin('document_texts', 'document_texts.document_id', 'documents.id')
@@ -131,8 +136,9 @@ export async function readStaleTexts(
   let heavy = 0;
   let read = 0;
   for (const paper of stale) {
+    if (until !== undefined && performance.now() >= until) break;
     const isHeavy = HEAVY.has(paper.ext.toLowerCase()) && canRead(paper.ext);
-    if (isHeavy && heavy >= MOST_HEAVY_A_RUN) continue;
+    if (until === undefined && isHeavy && heavy >= MOST_HEAVY_A_RUN) continue;
     if (isHeavy) heavy += 1;
     await readTextOf(tx, vault, paper, at, undefined, true);
     read += 1;
