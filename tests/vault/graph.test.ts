@@ -138,6 +138,8 @@ function startMockGraphServer() {
   };
 
   let tokenCount = 0;
+  // 23 Dec review: Microsoft answers a big folder in pages, and sometimes says "slow down".
+  const knobs = { deltaPage: 1000, throttle: 0 };
 
   const server = http.createServer((req, res) => {
     void (async () => {
@@ -153,6 +155,12 @@ function startMockGraphServer() {
         return;
       }
 
+      if (knobs.throttle > 0 && pathname.startsWith('/drives/')) {
+        knobs.throttle -= 1;
+        res.writeHead(429, { 'Content-Type': 'application/json', 'Retry-After': '0' });
+        res.end(JSON.stringify({ error: { code: 'activityLimitReached' } }));
+        return;
+      }
       const authHeader = req.headers.authorization ?? '';
       if (!pathname.startsWith('/upload/') && !pathname.startsWith('/monitor/')) {
         if (!authHeader.startsWith('Bearer mock-token-')) {
@@ -262,8 +270,20 @@ function startMockGraphServer() {
               if (node !== undefined) items.push(toGraphJson(node));
             }
           }
+          const skip = Number(parsed.searchParams.get('skip') ?? '0');
+          const page = items.slice(skip, skip + knobs.deltaPage);
+          if (skip + knobs.deltaPage < items.length) {
+            const next = new URLSearchParams();
+            if (tokenRaw !== null) next.set('token', tokenRaw);
+            next.set('skip', String(skip + knobs.deltaPage));
+            sendJson(res, 200, {
+              value: page,
+              '@odata.nextLink': `http://${req.headers.host}${parsed.pathname}?${next.toString()}`,
+            });
+            return;
+          }
           sendJson(res, 200, {
-            value: items,
+            value: page,
             '@odata.deltaLink': `http://127.0.0.1/delta?token=${seq}`,
           });
           return;
@@ -411,7 +431,7 @@ function startMockGraphServer() {
     })();
   });
 
-  return { server, getTokenCount: () => tokenCount };
+  return { server, getTokenCount: () => tokenCount, knobs };
 }
 
 const SITE = {
@@ -426,6 +446,7 @@ const bytes = (text: string) => Buffer.from(text);
 let server: http.Server;
 let baseUrl: string;
 let getTokenCount: () => number;
+let knobs: { deltaPage: number; throttle: number };
 let vaults: ReturnType<typeof microsoftGraphVaults>;
 const vault = (): Vault => vaults.of(SITE);
 
@@ -442,6 +463,7 @@ beforeAll(async () => {
   const mock = startMockGraphServer();
   server = mock.server;
   getTokenCount = mock.getTokenCount;
+  knobs = mock.knobs;
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const addr = server.address() as AddressInfo;
   baseUrl = `http://127.0.0.1:${addr.port}`;
@@ -574,5 +596,41 @@ describe('Microsoft Graph Drive vault contract', () => {
     // Expired/bad cursor (410 Gone) triggers clean reset scan.
     const recovered = await vault().changes('inbox', '999999');
     expect(recovered.cursor).not.toBe('999999');
+  });
+
+  // 23 Dec review: an old-files folder of 500 GB comes back in pages of 200. Only the first page was
+  // ever read, and the walk started again from the top every minute.
+  it('reads a big folder page after page, and the next look starts where the last one stopped', async () => {
+    const start = await vault().changes('legacy', null);
+    const names = ['a', 'b', 'c', 'd', 'e'].map((n) => `page-${n}.txt`);
+    for (const name of names) {
+      await vault().put({ room: 'legacy', folder: 'SRU/2015', name }, bytes(name), AT);
+    }
+    knobs.deltaPage = 2;
+    try {
+      const seen = new Set<string>();
+      let cursor = start.cursor;
+      for (let look = 0; look < 6; look += 1) {
+        const got = await vault().changes('legacy', cursor);
+        for (const change of got.changes) if (change.file) seen.add(change.file.name);
+        cursor = got.cursor;
+      }
+      expect([...seen].sort()).toEqual(names);
+      const after = await vault().changes('legacy', cursor);
+      expect(after.changes).toEqual([]);
+    } finally {
+      knobs.deltaPage = 1000;
+    }
+  });
+
+  it('waits and tries again when Microsoft says "slow down", instead of failing', async () => {
+    knobs.throttle = 2;
+    const put = await vault().put(
+      { room: 'inbox', folder: '', name: 'slow-down.txt' },
+      bytes('patience'),
+      AT,
+    );
+    expect(put.name).toBe('slow-down.txt');
+    expect(knobs.throttle).toBe(0);
   });
 });
