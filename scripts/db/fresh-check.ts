@@ -3,7 +3,7 @@ import { loadDbLocalSettings } from '../../src/config';
 import { connectAsAdmin, SCHEMA } from '../../src/db/knex';
 import { MIGRATIONS } from '../../src/db/migrations';
 import { migrateToLatest, seedDatabase } from '../../src/db/setup';
-import { connectAsSuperuser, prepareDatabase } from './lib/bootstrap';
+import { connectAsSuperuser, letSearchUseItsIndex, prepareDatabase } from './lib/bootstrap';
 import { explain, loadEnv, run } from './lib/run';
 
 /**
@@ -20,6 +20,7 @@ async function main(): Promise<void> {
   const root = connectAsSuperuser(settings);
   try {
     await prepareDatabase(root, name);
+    await letSearchUseItsIndex(settings, name);
     const admin = connectAsAdmin({ ...settings, name });
     try {
       const ran = await migrateToLatest(admin);

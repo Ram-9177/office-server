@@ -1,3 +1,4 @@
+import { joinWholeLists, matchingMail, matchingPapers, rankOf } from '../services/word-search';
 import type { Knex } from 'knex';
 import { connectionOf, outboundFetch, secretOf } from '../connections/store';
 import { Secret } from '../secret';
@@ -338,36 +339,26 @@ export const AI_ROUTES: RouteDefinition[] = [
         .slice(0, 5);
       const terms = likeTerms.length > 0 ? likeTerms : [body.question];
 
-      // Strictly exclude Confidential room papers from AI Q&A context.
+      // Strictly exclude Confidential room papers from AI Q&A context. Each word is asked of the
+      // indexes (Batch 37: reading every paper's words for each question took seconds at real size).
+      const anyOf = terms.join(' or ');
+      await joinWholeLists(tx);
       const papers = await documents(tx)
+        .with('hits', matchingPapers(tx, anyOf, user.campusId))
         .join('businesses', 'businesses.id', 'documents.business_id')
         .leftJoin('document_texts', 'document_texts.document_id', 'documents.id')
         .where('documents.campus_id', user.campusId)
         .whereNull('documents.removed_at')
         .whereNot('documents.room', 'confidential')
-        .modify((q) => {
-          void withinReach(q, reach);
-          void q.andWhere((any) => {
-            for (const term of terms) {
-              const pat = `%${term}%`;
-              void any
-                .orWhereILike('documents.title', pat)
-                .orWhereILike('documents.summary', pat)
-                .orWhereILike('document_texts.body', pat);
-            }
-            if (terms.length > 0) {
-              void any.orWhereRaw("document_texts.tsv @@ websearch_to_tsquery('english', ?)", [
-                terms.join(' OR '),
-              ]);
-            }
-          });
-        })
+        .whereIn('documents.id', tx.select('id').from('hits'))
+        .modify((q) => void withinReach(q, reach))
+        .orderByRaw('? desc, documents.updated_at desc', [rankOf(tx, anyOf)])
         .limit(5)
         .select<{ id: string; title: string; business_code: string; body: string | null }[]>(
           'documents.id',
           'documents.title',
           'businesses.code as business_code',
-          'document_texts.body',
+          tx.raw('left(document_texts.body, 2000) as body'),
         );
 
       const hits: AskCitation[] = papers.map((p) => ({
@@ -382,12 +373,8 @@ export const AI_ROUTES: RouteDefinition[] = [
           mailMessages(tx).where('campus_id', user.campusId).whereNull('hidden_at'),
           await mailReaderOf(tx, user, access),
         )
-          .andWhere((any) => {
-            for (const term of terms) {
-              const pat = `%${term}%`;
-              void any.orWhereILike('subject', pat).orWhereILike('body_text', pat);
-            }
-          })
+          .whereIn('id', matchingMail(tx, anyOf, user.campusId))
+          .orderBy('sent_at', 'desc')
           .limit(3)
           .select<MailMessageRow[]>('*');
         for (const m of mails) {
