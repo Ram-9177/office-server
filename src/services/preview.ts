@@ -50,7 +50,7 @@ export interface Preview {
   paragraphs: PreviewParagraph[];
 }
 
-interface VersionLine {
+export interface VersionLine {
   n: number;
   vault_version_id: string;
   saved_at: Date;
@@ -58,6 +58,7 @@ interface VersionLine {
   saved_role: string | null;
   word_account: string | null;
   saved_by_name: string | null;
+  note: string | null;
   body: string | null;
   summary: string | null;
   /** Kept by the heartbeat (Batch 17): how the version reads inside, as it goes out, and its open suggestions. */
@@ -69,7 +70,7 @@ interface VersionLine {
 /** The most versions the preview walks: older ones count as the first. */
 export const MOST_VERSIONS = 30;
 
-const tagOf = (v: VersionLine): Tag => ({
+export const tagOf = (v: VersionLine): Tag => ({
   name: v.saved_by_name,
   role: v.saved_role,
   roleLabel:
@@ -88,7 +89,17 @@ export async function previewOf(
    * Batch 19: show what changed after this version only ("since you last looked", or a version the
    * person picks). Without it, changes are shown since the version the current Final was made from.
    */
-  options: { since?: number } = {},
+  options: {
+    since?: number;
+    /**
+     * Batch 35: the paper as it stands in the editor now, not saved yet, walked as one more version after
+     * the newest. Its paragraphs carry this tag (`how: 'unsaved'`), so the trace shows what the person
+     * changed and has not saved, beside who wrote everything else.
+     */
+    live?: { inside: string[]; tag: Tag };
+    /** Batch 35, the trail: the paper as it stood at this version, as if no later one existed. */
+    upTo?: number;
+  } = {},
 ): Promise<Preview> {
   const kind = paper.ext.toLowerCase();
   if (!READERS.includes(kind)) {
@@ -102,28 +113,9 @@ export async function previewOf(
       paragraphs: [],
     };
   }
-  const all = await tx
-    .withSchema('office')
-    .table('versions')
-    .leftJoin('shadow_users', 'shadow_users.id', 'versions.saved_by')
-    .leftJoin('version_texts', 'version_texts.version_id', 'versions.id')
-    .where('versions.document_id', paper.id)
-    .orderBy('versions.n', 'desc')
-    .limit(MOST_VERSIONS)
-    .select<VersionLine[]>(
-      'versions.n',
-      'versions.vault_version_id',
-      'versions.saved_at',
-      'versions.how',
-      'versions.saved_role',
-      'versions.word_account',
-      'shadow_users.display_name as saved_by_name',
-      'version_texts.body',
-      'version_texts.summary',
-      'version_texts.paragraphs',
-      'version_texts.outside',
-      'version_texts.open_changes',
-    );
+  const upTo = versionLines(tx, paper.id);
+  if (options.upTo !== undefined) void upTo.where('versions.n', '<=', options.upTo);
+  const all: VersionLine[] = await upTo.orderBy('versions.n', 'desc').limit(MOST_VERSIONS);
   const lines = all.reverse();
   if (lines.length === 0)
     return {
@@ -155,9 +147,16 @@ export async function previewOf(
   const readings = await Promise.all(
     lines.map((version) => readingsOfVersion(vault, paper, version)),
   );
-  for (const [i, version] of lines.entries()) {
-    const words = readings.at(i)?.inside ?? [];
-    const tag = tagOf(version);
+  const walk = lines.map((version, i) => ({
+    n: version.n,
+    words: readings.at(i)?.inside ?? [],
+    tag: tagOf(version),
+  }));
+  if (options.live !== undefined) {
+    walk.push({ n: options.live.tag.version, words: options.live.inside, tag: options.live.tag });
+  }
+  for (const [i, version] of walk.entries()) {
+    const { words, tag } = version;
     if (i === 0) {
       entries = words.map((text) => ({
         index: null,
@@ -247,7 +246,32 @@ export async function previewOf(
   };
 }
 
-async function readingsOfVersion(
+/** Every version of a paper with what the preview needs of it: who, as which role, when, its words. */
+export function versionLines(tx: Knex.Transaction, documentId: string) {
+  return tx
+    .withSchema('office')
+    .table('versions')
+    .leftJoin('shadow_users', 'shadow_users.id', 'versions.saved_by')
+    .leftJoin('version_texts', 'version_texts.version_id', 'versions.id')
+    .where('versions.document_id', documentId)
+    .select<VersionLine[]>(
+      'versions.n',
+      'versions.vault_version_id',
+      'versions.saved_at',
+      'versions.how',
+      'versions.saved_role',
+      'versions.word_account',
+      'versions.note',
+      'shadow_users.display_name as saved_by_name',
+      'version_texts.body',
+      'version_texts.summary',
+      'version_texts.paragraphs',
+      'version_texts.outside',
+      'version_texts.open_changes',
+    );
+}
+
+export async function readingsOfVersion(
   vault: Vault,
   paper: Pick<DocumentRow, 'ext' | 'vault_item_id'>,
   version: VersionLine,
@@ -300,10 +324,15 @@ function carryRemoved(
   return out;
 }
 
+// Punctuation breaks off only at a word's edge: "2,20,000" and "3.5" stay whole.
+const WORD_BREAKS = /(\s+|[,.;:!?)"”](?=\s|$)|(?<=\s|^)[("“])/;
+
 /** The words that changed inside one paragraph: kept, added and removed runs, in reading order. */
 export function wordDiff(before: string, after: string): Run[] {
-  const a = before.split(/(\s+)/).filter((t) => t !== '');
-  const b = after.split(/(\s+)/).filter((t) => t !== '');
+  // Spaces and punctuation are tokens of their own (Batch 35): a comma typed after a word marks the
+  // comma, not the word.
+  const a = before.split(WORD_BREAKS).filter((t) => t !== '');
+  const b = after.split(WORD_BREAKS).filter((t) => t !== '');
   if (a.length * b.length > 250_000) {
     return [
       { text: before, change: 'removed' },
