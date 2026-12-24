@@ -43,6 +43,9 @@ describe('the office settings', () => {
       'ai.daily_per_person',
       'ai.monthly_office',
       'voice.most_minutes',
+      'assistant.monthly_rupees',
+      'ai.rupees_per_dollar',
+      'files.read_seconds',
     ]);
     expect(rows.find((r) => r.key === 'ai.confidential')).toMatchObject({
       value: false,

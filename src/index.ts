@@ -23,6 +23,7 @@ import { connectedVaults } from './connections/vault';
 import { instanceReader } from './setup/instance';
 import { startTick } from './tick';
 import { afterEachBeat } from './services/beat-jobs';
+import { searchCanUseItsIndex } from './services/word-search';
 import type { Office } from './signin/routes';
 
 /**
@@ -123,6 +124,18 @@ function main(): void {
   const server = buildApp(parts).listen(config.port, () => {
     console.log(`office-server is listening on port ${config.port} (${config.nodeEnv})`);
   });
+  // Batch 37: search uses its word indexes only when the database marks the word match leak-proof
+  // (deploy/update.sh does it). Without it every search reads every paper: said once, loud, at start.
+  if (parts.db !== undefined) {
+    void searchCanUseItsIndex(parts.db).then((can) => {
+      if (!can)
+        console.warn(
+          'Search will be slow: this database does not mark the word match leak-proof. ' +
+            'Run deploy/update.sh as root (it does it), or ask the database superuser to run: ' +
+            'alter function pg_catalog.ts_match_vq(tsvector, tsquery) leakproof',
+        );
+    });
+  }
 
   // The heartbeat: Word saves come in by themselves, once a minute (Batch 17).
   const office = parts.signIn?.office;

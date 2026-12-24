@@ -115,6 +115,20 @@ export const OFFICE_SETTINGS = defineSettings({
     label: 'The longest voice note, in minutes (default 5)',
     value: z.number().int().min(1).max(15),
   },
+  'assistant.monthly_rupees': {
+    label:
+      'How many rupees the Assistant may spend on the AI company in a month, for the whole office (default ₹2,000)',
+    value: z.number().int().min(0).max(10_00_000),
+  },
+  'ai.rupees_per_dollar': {
+    label: 'Rupees to one US dollar, to count what the AI costs (default 88)',
+    value: z.number().int().min(50).max(200),
+  },
+  'files.read_seconds': {
+    label:
+      'How many seconds of each minute the server spends reading the words of new files, so they can be searched (default 30)',
+    value: z.number().int().min(5).max(50),
+  },
 });
 
 /** The reasons offered when nobody has set the list. */
@@ -144,6 +158,9 @@ export const SETTING_DEFAULTS = {
   'ai.most_level': 3,
   'ai.daily_per_person': 150,
   'ai.monthly_office': 4000,
+  'files.read_seconds': 30,
+  'assistant.monthly_rupees': 2000,
+  'ai.rupees_per_dollar': 88,
 } as const;
 
 const values = (tx: Knex.Transaction) => tx.withSchema('office').table('setting_values');

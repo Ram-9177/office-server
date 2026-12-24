@@ -1,4 +1,6 @@
+import type { Knex } from 'knex';
 import { z } from 'zod';
+import type { Vault } from '../vault';
 import { mailReaderOf } from '../services/mail-reach';
 import { OFFICE_CATALOGUE } from '../access';
 import { input, paged } from '../http/input';
@@ -9,6 +11,7 @@ import { DOC_TYPES } from '../services/kinds';
 import { pageOf, withinReach } from '../services/reach';
 import { registerEntries, showEntry, type RegisterRow } from '../services/registers';
 import { documents, type DocumentRow } from '../services/documents';
+import { joinWholeLists, matchingMail, matchingPapers, rankOf } from '../services/word-search';
 
 /**
  * Search (the plan, "Search"): one box over the papers and the registers.
@@ -26,6 +29,62 @@ type Found = DocumentRow & {
   snippet: string | null;
   text_state: string | null;
 };
+
+/**
+ * The paper's own columns, as a list: never \`documents.*\`, which since Batch 37 also holds the words of
+ * its tags, kept for the index and of no use to the screen.
+ */
+const PAPER_COLUMNS = [
+  'documents.id',
+  'documents.title',
+  'documents.ext',
+  'documents.doc_type',
+  'documents.room',
+  'documents.status',
+  'documents.current_revision',
+  'documents.party',
+  'documents.ref_no',
+  'documents.business_id',
+  'documents.matter_id',
+  'documents.summary',
+  'documents.updated_at',
+] as const;
+
+/** How long Search waits for Microsoft's own search before going on without it (Batch 37). */
+export const MICROSOFT_SEARCH_MS = 3000;
+
+/**
+ * The vault items Microsoft's own search finds for these words, but only while some papers of this office
+ * wait to have their words read: once every file is read, the office's own indexes find everything, and
+ * no call to Microsoft is made. A slow or failing Microsoft is waited for 3 seconds at most.
+ */
+async function foundByMicrosoft(
+  tx: Knex.Transaction,
+  vault: Vault,
+  words: string,
+  campusId: string,
+): Promise<string[]> {
+  if (vault.search === undefined) return [];
+  const waiting = await documents(tx)
+    .leftJoin('document_texts', 'document_texts.document_id', 'documents.id')
+    .where('documents.campus_id', campusId)
+    .whereNull('documents.removed_at')
+    .whereNull('document_texts.id')
+    .first<{ id: string } | undefined>('documents.id');
+  if (waiting === undefined) return [];
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<string[]>((done) => {
+    timer = setTimeout(() => done([]), MICROSOFT_SEARCH_MS);
+  });
+  try {
+    return await Promise.race([vault.search(words).catch(() => []), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Up to this many papers holding the words in order, an exact search also checks them letter by letter. */
+const CHECK_LETTERS_UP_TO = 3000;
 
 /** Marks around the words that matched, in a snippet. The screen turns them into emphasis. */
 export const MARK = { start: '⟦', stop: '⟧' } as const;
@@ -67,7 +126,7 @@ export const SEARCH_ROUTES: RouteDefinition[] = [
         mailPage: z.coerce.number().int().min(1).max(10_000).optional(),
       }),
     },
-    async work({ tx, user, query, access }) {
+    async work({ tx, user, query, access, vault }) {
       const reach = access.reachIn(user.campusId);
       const within = await withinReach(
         businesses(tx).where('campus_id', user.campusId),
@@ -85,15 +144,74 @@ export const SEARCH_ROUTES: RouteDefinition[] = [
       const like = `%${query.q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
       const asked = `websearch_to_tsquery('english', ?)`;
       const exact = query.exact === 'true';
-      const versionWords = `to_tsvector('english', coalesce(body, '') || ' ' || coalesce(summary, ''))`;
-      const tags = `to_tsvector('english', documents.title || ' ' || coalesce(documents.party, '') || ' ' || coalesce(documents.ref_no, '') || ' ' || coalesce(documents.summary, ''))`;
+      // Exact: the words in that order, letter for letter. The word index finds the papers that hold
+      // them in that order, then only those are read letter for letter (Batch 37: reading every paper's
+      // words letter for letter took seconds at the office's real size).
+      const inOrder = `phraseto_tsquery('english', ?)`;
+      const hasWords = `numnode(${inOrder}) > 0`;
+      const office = (table: string) => tx.withSchema('office').from(table);
+      // Letter for letter is checked only where few papers hold the words in that order: reading
+      // thousands of papers letter by letter took more than 5 seconds (Batch 37). Above that, the words
+      // in that order (any ending: "hostel" finds "hostels") is the answer.
+      const letterForLetter =
+        exact &&
+        Number(
+          (
+            await office('document_texts')
+              .whereRaw(`${hasWords} and tsv @@ ${inOrder}`, [query.q, query.q])
+              .count<{ n: string }[]>('* as n')
+          )[0]?.n ?? 0,
+        ) <= CHECK_LETTERS_UP_TO;
 
+      /**
+       * Every paper that matches, each way of matching asked of its own index (Batch 37). Together they
+       * are one list, joined to the papers once; before, each way was asked again for every paper.
+       */
+      const matching = exact
+        ? office('document_texts')
+            .select('document_id as id')
+            .whereRaw(`${hasWords} and tsv @@ ${inOrder}`, [query.q, query.q])
+            .modify((d) => void (letterForLetter && d.whereILike('body', like)))
+            .union(
+              office('version_texts')
+                .select('document_id as id')
+                .whereRaw(`${hasWords} and words @@ ${inOrder}`, [query.q, query.q])
+                .modify(
+                  (v) =>
+                    void (
+                      letterForLetter &&
+                      v.where((w) => void w.whereILike('body', like).orWhereILike('summary', like))
+                    ),
+                ),
+              office('documents')
+                .select('id')
+                .where('campus_id', user.campusId)
+                .where(
+                  (d) =>
+                    void d
+                      .whereILike('title', like)
+                      .orWhereILike('ref_no', like)
+                      .orWhereILike('party', like)
+                      .orWhereILike('summary', like),
+                ),
+            )
+        : matchingPapers(tx, query.q, user.campusId);
+      // While files are still being read (300 GB coming in), Microsoft's own search finds the ones the
+      // server has not read yet, by their name and the words Microsoft read (Batch 37).
+      const notReadYet = exact ? [] : await foundByMicrosoft(tx, vault, query.q, user.campusId);
+      if (notReadYet.length > 0) {
+        void matching.union(office('documents').select('id').whereIn('vault_item_id', notReadYet));
+      }
+
+      await joinWholeLists(tx);
       const papers = documents(tx)
+        .with('hits', matching)
         .join('businesses', 'businesses.id', 'documents.business_id')
         .join('matters', 'matters.id', 'documents.matter_id')
         .leftJoin('document_texts', 'document_texts.document_id', 'documents.id')
         .where('documents.campus_id', user.campusId)
         .whereNull('documents.removed_at')
+        .whereIn('documents.id', tx.select('id').from('hits'))
         .modify((q) => {
           withinReach(q, reach);
           void q.andWhere((either) => {
@@ -104,69 +222,9 @@ export const SEARCH_ROUTES: RouteDefinition[] = [
           if (query.businessId !== undefined) {
             void q.where('documents.business_id', query.businessId);
           }
-          void q.andWhere((any) => {
-            if (exact) {
-              void any
-                .whereILike('documents.title', like)
-                .orWhereILike('documents.ref_no', like)
-                .orWhereILike('documents.party', like)
-                .orWhereILike('documents.summary', like)
-                .orWhereIn(
-                  'documents.id',
-                  tx
-                    .withSchema('office')
-                    .from('document_texts')
-                    .select('document_id')
-                    .whereILike('body', like),
-                )
-                .orWhereIn(
-                  'documents.id',
-                  tx
-                    .withSchema('office')
-                    .from('version_texts')
-                    .select('document_id')
-                    .where((v) => void v.whereILike('body', like).orWhereILike('summary', like)),
-                );
-              return;
-            }
-            void any
-              // Asked of the words index first, so that only matching papers are read.
-              .whereIn(
-                'documents.id',
-                tx
-                  .withSchema('office')
-                  .from('document_texts')
-                  .select('document_id')
-                  .whereRaw(`tsv @@ ${asked}`, [query.q]),
-              )
-              // A word only in an older version, or in a version's summary, finds the paper too.
-              .orWhereIn(
-                'documents.id',
-                tx
-                  .withSchema('office')
-                  .from('version_texts')
-                  .select('document_id')
-                  .whereRaw(`${versionWords} @@ ${asked}`, [query.q]),
-              )
-              .orWhereRaw(`${tags} @@ ${asked}`, [query.q])
-              .orWhereILike('documents.title', like)
-              .orWhereILike('documents.ref_no', like);
-          });
         });
       // A match in the title or the tags comes before a match in the words of the file.
-      const rank = tx.raw(
-        `(case when documents.title ilike ? then 2 else 0 end
-          + ts_rank(${tags}, ${asked}) * 2
-          + coalesce(ts_rank(document_texts.tsv, ${asked}), 0)) as rank`,
-        [like, query.q, query.q],
-      );
-      const snippet = tx.raw(
-        `case when document_texts.tsv @@ ${asked}
-           then ts_headline('english', left(document_texts.body, 400000), ${asked},
-             'MaxWords=28, MinWords=12, MaxFragments=1, StartSel=${MARK.start}, StopSel=${MARK.stop}')
-         end as snippet`,
-        [query.q, query.q],
-      );
+      const rank = tx.raw('? as rank', [rankOf(tx, query.q)]);
       // One pass: the page and the count of all matches together (a year of papers made two passes slow).
       const rows = await papers
         .clone()
@@ -178,15 +236,36 @@ export const SEARCH_ROUTES: RouteDefinition[] = [
         .limit(query.pageSize)
         .offset((query.page - 1) * query.pageSize)
         .select<(Found & { full_count: string })[]>(
-          'documents.*',
+          ...PAPER_COLUMNS,
           'businesses.code as business_code',
           'businesses.name as business_name',
           'matters.title as matter_title',
           'document_texts.state as text_state',
           rank,
-          snippet,
           tx.raw('count(*) over () as full_count'),
         );
+      // Where the words were found, worked out only for the papers on this page (Batch 37: for every
+      // match, it took longer than the search itself).
+      const snippets =
+        exact || rows.length === 0
+          ? []
+          : await office('document_texts')
+              .whereIn(
+                'document_id',
+                rows.map((row) => row.id),
+              )
+              .whereRaw(`tsv @@ ${asked}`, [query.q])
+              .select<{ document_id: string; snippet: string }[]>(
+                'document_id',
+                tx.raw(
+                  `ts_headline('english', left(body, 400000), ${asked},
+                     'MaxWords=28, MinWords=12, MaxFragments=1, StartSel=${MARK.start}, StopSel=${MARK.stop}') as snippet`,
+                  [query.q],
+                ),
+              );
+      for (const row of rows) {
+        row.snippet = snippets.find((each) => each.document_id === row.id)?.snippet ?? null;
+      }
       // A page past the last one holds no row to read the count from: count then, once.
       const total =
         rows[0] !== undefined
@@ -214,11 +293,7 @@ export const SEARCH_ROUTES: RouteDefinition[] = [
                         .whereILike('version_texts.body', like)
                         .orWhereILike('version_texts.summary', like),
                   );
-                } else
-                  void q.whereRaw(
-                    `to_tsvector('english', coalesce(version_texts.body, '') || ' ' || coalesce(version_texts.summary, '')) @@ ${asked}`,
-                    [query.q],
-                  );
+                } else void q.whereRaw(`version_texts.words @@ ${asked}`, [query.q]);
               })
               .orderBy([
                 { column: 'version_texts.document_id' },
@@ -300,19 +375,22 @@ export const SEARCH_ROUTES: RouteDefinition[] = [
       const mailQuery = visibleMail(
         mailMessages(tx).where('campus_id', user.campusId).whereNull('hidden_at'),
         await mailReaderOf(tx, user, access),
-      ).andWhere((any) => {
-        if (exact) {
-          void any
-            .whereILike('subject', like)
-            .orWhereILike('sender', like)
-            .orWhereILike('body_text', like);
-          return;
-        }
-        void any
-          .whereRaw(`tsv @@ ${asked}`, [query.q])
-          .orWhereILike('subject', like)
-          .orWhereILike('sender', like);
-      });
+      ).whereIn(
+        'id',
+        // Each way of matching asked of its own index, as for papers (Batch 37).
+        exact
+          ? office('mail_messages')
+              .select('id')
+              .whereRaw(`${hasWords} and tsv @@ ${inOrder}`, [query.q, query.q])
+              .modify((m) => void (letterForLetter && m.whereILike('body_text', like)))
+              .union(
+                office('mail_messages')
+                  .select('id')
+                  .where('campus_id', user.campusId)
+                  .where((m) => void m.whereILike('subject', like).orWhereILike('sender', like)),
+              )
+          : matchingMail(tx, query.q, user.campusId),
+      );
       const mailPage = query.mailPage ?? 1;
       const inMail = await pageOf<MailMessageRow>(
         mailQuery,
@@ -345,6 +423,9 @@ export const SEARCH_ROUTES: RouteDefinition[] = [
             // Where the words were found inside the file, with the matching words marked. Nothing when
             // the paper was found by its title or its tags.
             snippet: row.snippet,
+            // False while the server has not read the file's words yet: found by its name, its tags or
+            // Microsoft's own search (Batch 37).
+            wordsRead: row.text_state !== null,
             updatedAt: row.updated_at.toISOString(),
             // What the paper says, in a few sentences: the AI's summary of its newest version, or the typed one.
             summary:

@@ -19,6 +19,12 @@ for repo in office-server office-ui; do
   cd "$base/$repo" && as git fetch --tags --prune origin && as git checkout --quiet "$ref"
 done
 cd "$base/office-server" && as npm ci && as npm run build && as npm run db:migrate
+# Search needs the word match marked leak-proof, so that row-level security lets its index answer
+# (Batch 37: 5 s and more at 80,000 papers without it, under 0.1 s with it). Once per database; harmless again.
+dbport=$(grep '^DB_PORT=' "$base/office-server/.env" | cut -d= -f2)
+dbname=$(grep '^DB_NAME=' "$base/office-server/.env" | cut -d= -f2)
+sudo -u postgres psql -p "${dbport:-5432}" -d "${dbname:-office}" -v ON_ERROR_STOP=1 -qc \
+  'alter function pg_catalog.ts_match_vq(tsvector, tsquery) leakproof'
 # Both: the office's own address, for the links the app mails (8 Dec: logins and "forgot password").
 as grep -q '^OFFICE_URL=.' "$base/office-server/.env" ||
   echo "OFFICE_URL=https://$host" | as tee -a "$base/office-server/.env" >/dev/null

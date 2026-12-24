@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.5.0 — 23 December 2026
+
+- The editor with two sides (Batch 35): One page, Writing and output, or Two papers. Beside the
+  writing: the page as it will print, on a letterhead you pick; the trace (what is changed and not
+  saved, and who wrote each paragraph); the history trail, version by version. Two papers: open a
+  second Word paper beside the first and write in both, each with its own save. On a phone one side
+  shows at a time. The layout chosen is remembered for the visit only, never in the browser.
+- A fuller Word in the app (Batch 36): the ribbon (Home, Insert, Layout, View), fonts and sizes,
+  colours and highlighter, find and replace (Ctrl+F, Ctrl+H), the headings pane, words and zoom in the
+  status bar, full screen, spell check in Indian English. Pasted text is made to fit.
+- Auto-save, the people here now, and unsaved work coming back all work in every layout, the second
+  paper of Two papers included. The earlier "Beside it" view is replaced by Writing and output.
+- Friendlier screens: a pastel theme (green, pink and blue, the top bar too), plain words, a quiet ✓
+  when something is done, and a calm "This page is not part of your role" instead of an error.
+- Search shows each paper's Business, subfolder, tags and Working or Final as badges, in plain and AI
+  results alike.
+- History: each label bold, its value plain, in words a person reads.
+- Staging uses the office's own names: Sriram (admin), KVK Rao (chairman), Vinay, John and Terry.
+- OneDrive at 500 GB: a big folder is read page by page, and when Microsoft asks the app to slow
+  down, it waits and tries again.
+
+Database: no new migrations. The update script is enough.
+
 ## 1.4.1 — 16 December 2026
 
 - Auto-save in the editor: two seconds after typing stops, the paper is kept as the writer's own
