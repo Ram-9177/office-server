@@ -1,3 +1,4 @@
+import { joinWholeLists, matchingPapers, rankOf } from '../services/word-search';
 import type { Knex } from 'knex';
 import { z } from 'zod';
 import { Refusal } from '../http/errors';
@@ -110,24 +111,21 @@ export async function runMcpTool(
         limit: z.number().int().min(1).max(25).default(10),
       })
       .parse(rawArgs);
-    const like = `%${parsed.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    // Asked of the indexes, best matches first (Batch 37), as Search does.
+    await joinWholeLists(tx);
     const rows = await documents(tx)
+      .with('hits', matchingPapers(tx, parsed.q, ctx.campusId))
       .join('businesses', 'businesses.id', 'documents.business_id')
       .join('matters', 'matters.id', 'documents.matter_id')
       .leftJoin('document_texts', 'document_texts.document_id', 'documents.id')
       .where('documents.campus_id', ctx.campusId)
       .whereNull('documents.removed_at')
       .whereNot('documents.room', 'confidential')
+      .whereIn('documents.id', tx.select('id').from('hits'))
       .modify((q) => {
         void withinReach(q, reach);
       })
-      .andWhere((any) => {
-        void any
-          .whereILike('documents.title', like)
-          .orWhereILike('documents.party', like)
-          .orWhereRaw("document_texts.tsv @@ websearch_to_tsquery('english', ?)", [parsed.q]);
-      })
-      .orderBy('documents.updated_at', 'desc')
+      .orderByRaw('? desc, documents.updated_at desc', [rankOf(tx, parsed.q)])
       .limit(parsed.limit)
       .select<(DocumentRow & { business_code: string; matter_title: string })[]>(
         'documents.*',

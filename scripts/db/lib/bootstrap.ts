@@ -76,6 +76,26 @@ export async function prepareDatabase(root: Knex, name: string): Promise<void> {
   await root.raw('grant connect on database ?? to ??', [name, LOGIN.app]);
 }
 
+/**
+ * The one setting of PostgreSQL itself that search needs (Batch 37). Row-level security lets an index
+ * answer only questions asked with "leak-proof" functions, and PostgreSQL does not mark the word match
+ * (`tsvector @@ tsquery`) as one. Without it every search reads every paper's words: 5 seconds and more
+ * at 80,000 papers, against under 0.1 with it. The match returns only true or false and never fails on
+ * what a row holds, so it reveals nothing a row-level policy hides. It needs the database's superuser,
+ * once per database: here for the practice and test databases, `deploy/update.sh` on the server.
+ */
+export const LEAKPROOF_WORD_MATCH =
+  'alter function pg_catalog.ts_match_vq(tsvector, tsquery) leakproof';
+
+export async function letSearchUseItsIndex(settings: DbLocalSettings, name: string): Promise<void> {
+  const inThatDatabase = connectAsSuperuser(settings, name);
+  try {
+    await inThatDatabase.raw(LEAKPROOF_WORD_MATCH);
+  } finally {
+    await inThatDatabase.destroy();
+  }
+}
+
 /** The whole first set-up of the practice database: both logins, then the practice and the test database. */
 export async function bootstrap(settings: DbLocalSettings): Promise<void> {
   const root = connectAsSuperuser(settings);
@@ -84,6 +104,7 @@ export async function bootstrap(settings: DbLocalSettings): Promise<void> {
     await makeLogin(root, LOGIN.app, settings.appPassword);
     for (const name of [settings.name, settings.testName]) {
       await prepareDatabase(root, name);
+      await letSearchUseItsIndex(settings, name);
     }
   } finally {
     await root.destroy();

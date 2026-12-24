@@ -30,6 +30,7 @@ import { PRINT_ROUTES } from './prints';
 import { REGISTER_ROUTES } from './register';
 import { ROLE_ROUTES } from './roles';
 import { SEARCH_ROUTES } from './search';
+import { ASSISTANT_ROUTES } from './assistant';
 import { SYNC_ROUTES } from './sync';
 import { WORKING_ROUTES } from './working';
 
@@ -58,6 +59,7 @@ export const OFFICE_ROUTES: readonly RouteDefinition[] = [
   ...MCP_ROUTES,
   ...AI_ROUTES,
   ...SEARCH_ROUTES,
+  ...ASSISTANT_ROUTES,
   ...SYNC_ROUTES,
   ...PEOPLE_ROUTES,
   ...ROLE_ROUTES,

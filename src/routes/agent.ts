@@ -1,3 +1,4 @@
+import { joinWholeLists, matchingMail, matchingPapers, rankOf } from '../services/word-search';
 import { z } from 'zod';
 import type { Knex } from 'knex';
 import { route, type RouteAccess, type RouteDefinition } from '../http/route';
@@ -9,6 +10,7 @@ import {
   type BusinessRow,
 } from '../services/businesses';
 import { documents } from '../services/documents';
+import { DOC_TYPES } from '../services/kinds';
 import { withinReach } from '../services/reach';
 import { OFFICE_SETTINGS, SETTING_DEFAULTS, readSetting } from '../services/settings';
 import { mailMessages, visibleMail } from '../mail';
@@ -37,6 +39,10 @@ interface PaperHit {
   status: string;
   current_revision: string | null;
   code: string;
+  matter: string;
+  doc_type: string;
+  party: string | null;
+  ref_no: string | null;
   body: string | null;
   summary: string | null;
 }
@@ -138,42 +144,28 @@ export async function findInOffice(
   const openRooms = within
     .filter((each) => access.may('office.confidential.open', placeOfBusiness(each)))
     .map((each) => each.id);
-  const asked = `websearch_to_tsquery('english', ?)`;
   const found = new Map<string, PaperHit>();
+  await joinWholeLists(tx);
   for (const q of queries) {
     if (found.size >= MOST_PAPERS) break;
-    const like = `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+    // The best matches, not the newest (Batch 37: among thousands of matches the AI was handed the
+    // eight newest, whatever they said).
     const rows = await documents(tx)
+      .with('hits', matchingPapers(tx, q, user.campusId))
       .join('businesses', 'businesses.id', 'documents.business_id')
+      .join('matters', 'matters.id', 'documents.matter_id')
       .leftJoin('document_texts', 'document_texts.document_id', 'documents.id')
       .where('documents.campus_id', user.campusId)
       .whereNull('documents.removed_at')
       .whereIn('documents.business_id', ids)
+      .whereIn('documents.id', tx.select('id').from('hits'))
       .andWhere(
         (either) =>
           void either
             .whereNot('documents.room', 'confidential')
             .orWhereIn('documents.business_id', openRooms),
       )
-      .andWhere((any) => {
-        void any
-          .whereRaw(`document_texts.tsv @@ ${asked}`, [q])
-          .orWhereIn(
-            'documents.id',
-            tx
-              .withSchema('office')
-              .from('version_texts')
-              .select('document_id')
-              .whereRaw(
-                `to_tsvector('english', coalesce(body, '') || ' ' || coalesce(summary, '')) @@ ${asked}`,
-                [q],
-              ),
-          )
-          .orWhereILike('documents.title', like)
-          .orWhereILike('documents.party', like)
-          .orWhereILike('documents.summary', like);
-      })
-      .orderBy('documents.updated_at', 'desc')
+      .orderByRaw('? desc, documents.updated_at desc', [rankOf(tx, q)])
       .limit(MOST_PAPERS)
       .select<PaperHit[]>(
         'documents.id',
@@ -182,6 +174,10 @@ export async function findInOffice(
         'documents.status',
         'documents.current_revision',
         'businesses.code',
+        'matters.title as matter',
+        'documents.doc_type',
+        'documents.party',
+        'documents.ref_no',
         tx.raw('left(document_texts.body, 3000) as body'),
         tx.raw(
           `(select vt.summary from office.version_texts vt join office.versions v on v.id = vt.version_id
@@ -197,18 +193,11 @@ export async function findInOffice(
     const reader = await mailReaderOf(tx, user, access);
     for (const q of queries) {
       if (mails.size >= MOST_MAILS) break;
-      const like = `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
       const rows = await visibleMail(
         mailMessages(tx).where('campus_id', user.campusId).whereNull('hidden_at'),
         reader,
       )
-        .andWhere(
-          (any) =>
-            void any
-              .whereRaw(`tsv @@ ${asked}`, [q])
-              .orWhereILike('subject', like)
-              .orWhereILike('sender', like),
-        )
+        .whereIn('id', matchingMail(tx, q, user.campusId))
         .orderBy('sent_at', 'desc')
         .limit(MOST_MAILS)
         .select<MailHit[]>(
@@ -293,6 +282,12 @@ export async function findInOffice(
       id: p.id,
       title: p.title,
       business: p.code,
+      // The badges of a found paper (22 Dec, Sri): its subfolder, its tags and its state.
+      matter: p.matter,
+      docTypeLabel: (DOC_TYPES as Record<string, string>)[p.doc_type] ?? p.doc_type,
+      party: p.party,
+      refNo: p.ref_no,
+      status: p.status,
       room: p.room,
       final: p.status === 'final' ? p.current_revision : null,
       summary: paperSummary.get(p.id) ?? p.summary ?? (firstLines(p.body) || null),

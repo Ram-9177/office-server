@@ -70,6 +70,8 @@ create database office;
 revoke all on database office from public;
 grant connect, create on database office to office_admin;
 grant connect on database office to office_app;
+\\c office
+alter function pg_catalog.ts_match_vq(tsvector, tsquery) leakproof;
 SQL
   printf '%s_DB_PORT=%s\n%s_DB_ADMIN_PASSWORD=%s\n%s_DB_APP_PASSWORD=%s\n' \
     "$label" "$port" "$label" "$admin_pw" "$label" "$app_pw" >> "$SECRETS"

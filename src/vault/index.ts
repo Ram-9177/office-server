@@ -87,6 +87,16 @@ export interface Vault {
   changes(room: Room, cursor: string | null): Promise<{ changes: VaultChange[]; cursor: string }>;
   /** An address that opens the file in Word or Excel, if this vault has one. */
   editLink(itemId: string): Promise<string | null>;
+  /**
+   * How much of the vault's space is used, if it says (Batch 37: OneDrive's 1 TB, with every version
+   * the app saves counted in it). The stand-in has no limit and says nothing.
+   */
+  space?(): Promise<{ usedBytes: number; totalBytes: number } | null>;
+  /**
+   * The files of this office whose name or words Microsoft's own search finds (Batch 37): for files the
+   * server has not read yet, while 300 GB comes in. Ids only, at most 50. The stand-in has no search.
+   */
+  search?(words: string): Promise<string[]>;
 }
 
 export interface Vaults {

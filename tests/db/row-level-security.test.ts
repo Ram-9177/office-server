@@ -218,6 +218,10 @@ describe('every table is protected', () => {
       'ai_connections',
       'ai_uses',
       'arrivals',
+      // The Assistant (Batch 37): each person's own chats, their messages, and the words of their files.
+      'assistant_chats',
+      'assistant_files',
+      'assistant_messages',
       'businesses',
       'connections',
       'document_texts',
@@ -287,7 +291,7 @@ describe('every table is protected', () => {
         permissive: 'PERMISSIVE',
       });
     }
-    expect(policies).toHaveLength(45);
+    expect(policies).toHaveLength(48);
   });
 
   it('the one table outside it, instance, holds only which office this is, written once and never changed', async () => {
@@ -503,7 +507,7 @@ describe('writing across the line', () => {
           .withSchema('office')
           .table('test_notes')
           .select<{ note: string }[]>('note')
-          .orderBy('note'),
+          .orderByRaw('note collate "C"'),
       )
     ).map((row) => row.note);
 

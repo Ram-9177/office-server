@@ -141,6 +141,7 @@ const staffWork = [
   'office.ai.view',
   'office.ai.connect',
   'office.research.check',
+  'office.assistant.use',
 ];
 
 /** What everyone except the admin may do (Sri, 6 Dec 2026): what office staff did, and the records owner's work. */
@@ -217,6 +218,8 @@ export const OFFICE_CATALOGUE: Catalogue = defineCatalogue({
     'office.letterhead.manage': 'Add the office letterheads, and retire one that is no longer used',
     'office.paper.share': 'Share the app’s link to a paper by mail, WhatsApp or its QR code',
     'office.setting.manage': 'Change the office’s settings: the limits and choices its rules use',
+    'office.assistant.use':
+      'Chat with the office’s AI Assistant: your own chats, with papers you may open or your own files',
   },
   roles: {
     // Sri, 6 Dec 2026: everyone except the admin has the same features. The three posts differ only in

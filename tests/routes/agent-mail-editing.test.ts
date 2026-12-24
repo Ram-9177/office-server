@@ -1,7 +1,7 @@
 import type { Knex } from 'knex';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { useOutbound } from '../../src/connections/store';
-import { MATTER } from '../../src/db/seeds/businesses';
+import { BUSINESS, MATTER } from '../../src/db/seeds/businesses';
 import { CAMPUS, PERSON } from '../../src/db/seeds/people-and-structure';
 import { inScope } from '../../src/db/scope';
 import { resetDatabase } from '../../src/db/setup';
@@ -334,6 +334,24 @@ describe('the search that thinks', () => {
     expect(body.lookedFor).toContain('hostel block girls');
     expect(body.papers.map((p) => p.id)).toContain(paperId);
     expect(body.papers.map((p) => p.id)).not.toContain(secretId);
+  });
+
+  // 22 Dec (Sri): each paper found shows its Business, subfolder, tags and state as badges.
+  it('says of each paper its Business, its subfolder, its tags and whether it is a draft or final', async () => {
+    const res = await as(PERSON.suresh).post('/ai/find', { question: 'hostel block' });
+    const paper = (res.body as { papers: Record<string, unknown>[] }).papers.find(
+      (p) => p.id === paperId,
+    );
+    expect(paper).toMatchObject({
+      business: BUSINESS.uni.code,
+      matter: MATTER.uniGeneral.title,
+      docTypeLabel: 'Letter',
+      party: null,
+      refNo: null,
+      status: 'draft',
+      room: 'working',
+      final: null,
+    });
   });
 
   it('never finds a Confidential paper for someone the room is closed to', async () => {

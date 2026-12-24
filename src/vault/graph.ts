@@ -124,6 +124,7 @@ export function microsoftGraphVaults(
 ): Vaults {
   const baseUrl = settings.graphBaseUrl.replace(/\/+$/, '');
   const driveBase = `${baseUrl}/drives/${encodeURIComponent(settings.driveId)}`;
+  const graphOrigin = new URL(baseUrl).origin;
   const getToken = createMicrosoftTokenProvider(
     {
       tenantId: settings.tenantId,
@@ -138,11 +139,19 @@ export function microsoftGraphVaults(
     url: string,
     init: { method?: string; headers?: Record<string, string>; body?: string | Uint8Array } = {},
   ): Promise<Response> {
-    const token = await getToken();
-    return fetchFn(url, {
-      ...init,
-      headers: externalApiHeaders(token, init.headers ?? {}),
-    });
+    // Microsoft says "slow down" (429) or "busy" (503) with the seconds to wait: wait, then try again,
+    // a few times at most, never in a loop (23 Dec review: at 500 GB this happens).
+    for (let tries = 1; ; tries += 1) {
+      const token = await getToken();
+      const res = await fetchFn(url, {
+        ...init,
+        headers: externalApiHeaders(token, init.headers ?? {}),
+      });
+      if ((res.status !== 429 && res.status !== 503) || tries >= MOST_TRIES) return res;
+      const asked = Number(res.headers.get(RETRY_AFTER));
+      const seconds = Number.isFinite(asked) && asked >= 0 ? Math.min(asked, LONGEST_WAIT_S) : 5;
+      await new Promise((done) => setTimeout(done, seconds * 1000));
+    }
   }
 
   async function graphJson<T>(
@@ -489,10 +498,15 @@ export function microsoftGraphVaults(
 
     const changes: Vault['changes'] = async (room, cursor) => {
       const roomRoot = encodeGraphPath(`${prefix}/${room}`);
+      // A cursor is a token, or the link to the next page of a walk not yet finished (23 Dec review:
+      // a big folder comes in pages; only the first was ever read). A link is followed only when it
+      // points at Microsoft itself.
       const urlFor = (token: string | null) =>
         token === null
           ? `${driveBase}/root:/${roomRoot}:/delta`
-          : `${driveBase}/root:/${roomRoot}:/delta?token=${encodeURIComponent(token)}`;
+          : token.startsWith(`${graphOrigin}/`)
+            ? token
+            : `${driveBase}/root:/${roomRoot}:/delta?token=${encodeURIComponent(token)}`;
 
       let res = await graphRequest(urlFor(cursor));
       if (res.status === 410 || res.status === 400) {
@@ -502,16 +516,36 @@ export function microsoftGraphVaults(
       if (res.status === 404) {
         return { changes: [], cursor: '0' };
       }
-      if (!res.ok) {
-        throw new Error(`Microsoft Graph delta returned status ${res.status}.`);
-      }
       const out: VaultChange[] = [];
-      const data = (await res.json()) as {
-        value?: GraphDriveItem[];
-        '@odata.deltaLink'?: string;
-        token?: string;
-      };
-      for (const item of data.value ?? []) {
+      let nextCursor = cursor ?? '0';
+      for (let pages = 1; ; pages += 1) {
+        if (!res.ok) {
+          throw new Error(`Microsoft Graph delta returned status ${res.status}.`);
+        }
+        const data = (await res.json()) as {
+          value?: GraphDriveItem[];
+          '@odata.deltaLink'?: string;
+          '@odata.nextLink'?: string;
+          token?: string;
+        };
+        await keep(room, data.value ?? [], out);
+        const more = data['@odata.nextLink'];
+        if (more === undefined || !more.startsWith(`${graphOrigin}/`)) {
+          nextCursor = data.token ?? extractTokenFromLink(data['@odata.deltaLink']) ?? '0';
+          break;
+        }
+        // A few pages a look, so a heartbeat stays short; the next look goes on from this page.
+        if (pages >= MOST_PAGES_A_LOOK) {
+          nextCursor = more;
+          break;
+        }
+        res = await graphRequest(more);
+      }
+      return { changes: out, cursor: nextCursor };
+    };
+
+    const keep = async (room: Room, items: GraphDriveItem[], out: VaultChange[]): Promise<void> => {
+      for (const item of items) {
         if (item.deleted !== undefined) {
           out.push({ itemId: item.id, kind: 'removed' });
           continue;
@@ -525,8 +559,6 @@ export function microsoftGraphVaults(
           file: await toVaultFile(prefix, item),
         });
       }
-      const nextCursor = data.token ?? extractTokenFromLink(data['@odata.deltaLink']) ?? '0';
-      return { changes: out, cursor: nextCursor };
     };
 
     // A link that opens the file in Word or Excel online for anyone signed in to the organisation: the
@@ -549,11 +581,59 @@ export function microsoftGraphVaults(
       return item?.webUrl ?? null;
     };
 
-    return { put, save, read, stat, find, versions, copy, rename, remove, changes, editLink };
+    // How full the OneDrive is (Batch 37): Microsoft keeps the drive's quota on the drive itself.
+    const space: NonNullable<Vault['space']> = async () => {
+      const res = await graphRequest(driveBase);
+      if (!res.ok) return null;
+      const drive = (await res.json()) as { quota?: { used?: unknown; total?: unknown } };
+      const used = drive.quota?.used;
+      const total = drive.quota?.total;
+      return typeof used === 'number' && typeof total === 'number' && total > 0
+        ? { usedBytes: used, totalBytes: total }
+        : null;
+    };
+
+    // Microsoft's own search of the drive, by name and by the words it has indexed (Batch 37). Only the
+    // files under this office's folder count; the rest of the drive is not the office's.
+    const search: NonNullable<Vault['search']> = async (words) => {
+      const asked = words.replace(/'/g, "''");
+      const res = await graphRequest(
+        `${driveBase}/root/search(q='${encodeURIComponent(asked)}')?$top=50&$select=id,name,parentReference`,
+      );
+      if (!res.ok) return [];
+      const found = (await res.json()) as { value?: GraphDriveItem[] };
+      return (found.value ?? [])
+        .filter((item) => whereFromParentPath(prefix, item) !== undefined)
+        .map((item) => item.id);
+    };
+
+    return {
+      put,
+      save,
+      read,
+      stat,
+      find,
+      versions,
+      copy,
+      rename,
+      remove,
+      changes,
+      editLink,
+      space,
+      search,
+    };
   }
 
   return { of };
 }
+
+/** Tries of one call to Microsoft when it says "slow down"; the longest wait it may ask for, in seconds. */
+const MOST_TRIES = 4;
+/** The header in which Microsoft says how long to wait. */
+const RETRY_AFTER = 'retry-after';
+const LONGEST_WAIT_S = 30;
+/** Pages of a folder walk read in one look (200 files each): the next look goes on from there. */
+const MOST_PAGES_A_LOOK = 10;
 
 function extractTokenFromLink(link: string | undefined): string | undefined {
   if (link === undefined || link === '') return undefined;
